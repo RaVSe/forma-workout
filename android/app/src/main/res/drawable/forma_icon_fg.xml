@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Soft frosted glass plate -->
+    <path
+        android:fillColor="#D9FFFFFF"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.5"
+        android:pathData="M34,26 L74,26 C78.4,26 82,29.6 82,34 L82,74 C82,78.4 78.4,82 74,82 L34,82 C29.6,82 26,78.4 26,74 L26,34 C26,29.6 29.6,26 34,26 Z" />
+
+    <!-- Dumbbell shaft -->
+    <path
+        android:strokeColor="#2B3648"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:pathData="M39,54 L69,54" />
+
+    <!-- Left inner plate (pastel sky) -->
+    <path
+        android:fillColor="#D6E8FF"
+        android:strokeColor="#2B3648"
+        android:strokeWidth="3.2"
+        android:pathData="M35.5,41 L38.5,41 C40.4,41 42,42.6 42,44.5 L42,63.5 C42,65.4 40.4,67 38.5,67 L35.5,67 C33.6,67 32,65.4 32,63.5 L32,44.5 C32,42.6 33.6,41 35.5,41 Z" />
+
+    <!-- Right inner plate (pastel mint) -->
+    <path
+        android:fillColor="#CFEFE2"
+        android:strokeColor="#2B3648"
+        android:strokeWidth="3.2"
+        android:pathData="M69.5,41 L72.5,41 C74.4,41 76,42.6 76,44.5 L76,63.5 C76,65.4 74.4,67 72.5,67 L69.5,67 C67.6,67 66,65.4 66,63.5 L66,44.5 C66,42.6 67.6,41 69.5,41 Z" />
+
+    <!-- Left outer plate (pastel lavender) -->
+    <path
+        android:fillColor="#E7DFFF"
+        android:strokeColor="#2B3648"
+        android:strokeWidth="2.8"
+        android:pathData="M28.5,46 L29.5,46 C30.9,46 32,47.1 32,48.5 L32,59.5 C32,60.9 30.9,62 29.5,62 L28.5,62 C27.1,62 26,60.9 26,59.5 L26,48.5 C26,47.1 27.1,46 28.5,46 Z" />
+
+    <!-- Right outer plate (pastel peach) -->
+    <path
+        android:fillColor="#FDE4D8"
+        android:strokeColor="#2B3648"
+        android:strokeWidth="2.8"
+        android:pathData="M78.5,46 L79.5,46 C80.9,46 82,47.1 82,48.5 L82,59.5 C82,60.9 80.9,62 79.5,62 L78.5,62 C77.1,62 76,60.9 76,59.5 L76,48.5 C76,47.1 77.1,46 78.5,46 Z" />
+</vector>
