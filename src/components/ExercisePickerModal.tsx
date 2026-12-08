@@ -455,8 +455,8 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
                         ? '1px solid rgba(154, 186, 238, 0.72)'
                         : '1px solid rgba(203, 213, 225, 0.45)',
                       boxShadow: isSelected
-                        ? '0 4px 12px -5px rgba(86, 128, 204, 0.28)'
-                        : '0 2px 6px -3px rgba(51, 65, 85, 0.08)',
+                        ? '0 3px 10px -5px rgba(86, 128, 204, 0.25)'
+                        : 'none',
                     }}
                   >
                     <ExerciseIllustration

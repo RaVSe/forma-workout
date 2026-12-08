@@ -103,7 +103,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
               <input
                 type="text"
                 className="lg-input"
-                placeholder="Необязательно"
+                placeholder="По желанию"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
@@ -124,11 +124,11 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
         <button
           type="button"
           className="lg-btn lg-btn-block"
-          style={{ height: 44, fontSize: 13.5, color: 'var(--ink-secondary)' }}
+          style={{ height: 44, fontSize: 13.2, color: 'var(--ink-secondary)' }}
           onClick={onStartDemo}
         >
           <Sparkles size={15} style={{ color: 'var(--pastel-lavender-deep)' }} />
-          Посмотреть готовый пример (6 недель)
+          Посмотреть пример (6 недель)
         </button>
       </div>
     </div>

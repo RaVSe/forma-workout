@@ -565,11 +565,21 @@ const ReportsViewInner: React.FC<ReportsViewProps> = ({
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 9 }}>
-          <button type="button" className="lg-btn lg-btn-primary" onClick={handleDownloadAI}>
-            <Download size={16} /> Скачать (.md)
+          <button
+            type="button"
+            className="lg-btn lg-btn-primary"
+            style={{ padding: '0 12px', fontSize: 13.5 }}
+            onClick={handleDownloadAI}
+          >
+            <Download size={15} /> Скачать .md
           </button>
-          <button type="button" className="lg-btn lg-btn-mint" onClick={handleCopyAI}>
-            {copiedAI ? <Check size={16} /> : <Copy size={16} />}
+          <button
+            type="button"
+            className="lg-btn lg-btn-mint"
+            style={{ padding: '0 12px', fontSize: 13.5 }}
+            onClick={handleCopyAI}
+          >
+            {copiedAI ? <Check size={15} /> : <Copy size={15} />}
             {copiedAI ? 'Скопировано' : 'Скопировать'}
           </button>
         </div>
