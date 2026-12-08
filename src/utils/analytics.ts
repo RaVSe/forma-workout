@@ -435,6 +435,89 @@ export function getPersonalRecords(
   });
 }
 
+export interface ExerciseSessionPoint {
+  date: string;
+  maxWeight: number;
+  repsAtMaxWeight: number;
+  totalVolume: number;
+  estimated1RM: number;
+  totalSets: number;
+  setsSummary: string;
+}
+
+export function getExerciseProgressTimeline(
+  exerciseId: string,
+  workouts: WorkoutSession[],
+  isCardio = false
+): ExerciseSessionPoint[] {
+  const sortedAsc = [...workouts].sort((a, b) => a.date.localeCompare(b.date));
+  const points: ExerciseSessionPoint[] = [];
+
+  for (const session of sortedAsc) {
+    const entries = session.exercises.filter((e) => e.exerciseId === exerciseId);
+    if (entries.length === 0) continue;
+
+    const allSets = entries.flatMap((e) => e.sets).filter((s) => s.reps > 0);
+    if (allSets.length === 0) continue;
+
+    const workingSets = allSets.filter((s) => !s.isWarmup);
+    const evalSets = workingSets.length > 0 ? workingSets : allSets;
+
+    let maxWeight = 0;
+    let repsAtMaxWeight = 0;
+    let totalVolume = 0;
+    let best1RM = 0;
+
+    for (const s of evalSets) {
+      if (s.weight > maxWeight || (s.weight === maxWeight && s.reps > repsAtMaxWeight)) {
+        maxWeight = s.weight;
+        repsAtMaxWeight = s.reps;
+      }
+      totalVolume += s.weight * s.reps;
+      const e1rm = calcEstimated1RM(s.weight, s.reps);
+      if (e1rm > best1RM) best1RM = e1rm;
+    }
+
+    points.push({
+      date: session.date,
+      maxWeight,
+      repsAtMaxWeight,
+      totalVolume: Math.round(totalVolume),
+      estimated1RM: best1RM,
+      totalSets: allSets.length,
+      setsSummary: getSetSummaryString(allSets, isCardio),
+    });
+  }
+
+  return points;
+}
+
+export function getLoggedExercises(
+  workouts: WorkoutSession[],
+  exerciseMap: Map<string, ExerciseDefinition>
+): { exercise: ExerciseDefinition; sessionsCount: number }[] {
+  const counts = new Map<string, Set<string>>();
+  for (const w of workouts) {
+    for (const entry of w.exercises) {
+      if (!exerciseMap.has(entry.exerciseId)) continue;
+      if (!entry.sets.some((s) => s.reps > 0)) continue;
+      let set = counts.get(entry.exerciseId);
+      if (!set) {
+        set = new Set();
+        counts.set(entry.exerciseId, set);
+      }
+      set.add(w.date);
+    }
+  }
+
+  const list: { exercise: ExerciseDefinition; sessionsCount: number }[] = [];
+  for (const [id, dates] of counts.entries()) {
+    const ex = exerciseMap.get(id);
+    if (ex) list.push({ exercise: ex, sessionsCount: dates.size });
+  }
+  return list.sort((a, b) => b.sessionsCount - a.sessionsCount);
+}
+
 export function generateAIExportMarkdown(
   data: AppData,
   allExercises: ExerciseDefinition[],

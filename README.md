@@ -35,3 +35,8 @@ npx cap add android
 npx cap sync android
 npx cap open android
 ```
+
+## Источник иллюстраций
+
+Exercise data by [RepDB](https://repdb.co) (Free Tier License).
+

@@ -527,6 +527,25 @@ export const BodyProfileView: React.FC<BodyProfileViewProps> = ({
           </button>
         )}
       </section>
+
+      <div
+        style={{
+          textAlign: 'center',
+          fontSize: 11.5,
+          color: 'var(--ink-subtle)',
+          padding: '2px 0 6px',
+        }}
+      >
+        Exercise data by{' '}
+        <a
+          href="https://repdb.co"
+          target="_blank"
+          rel="noopener noreferrer nofollow"
+          style={{ color: 'var(--ink-muted)', textDecoration: 'none', fontWeight: 650 }}
+        >
+          RepDB (repdb.co)
+        </a>
+      </div>
     </div>
   );
 };

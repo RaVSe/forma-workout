@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_EXERCISES } from '../data/exercises';
+import { EXERCISE_IMAGES } from '../data/exerciseImages';
 import { createDemoData } from '../data/demoData';
 import { getRecentWeekStrip, getWeekdayShort } from './date';
 import {
   generateAIExportMarkdown,
   getBiggestProgressList,
   getExerciseHistory,
+  getExerciseProgressTimeline,
   getPersonalRecords,
   getTopExercises,
   getWeightAnalytics,
@@ -14,7 +16,7 @@ import {
 describe('Forma Workout Analytics & Database', () => {
   const exerciseMap = new Map(BUILTIN_EXERCISES.map((e) => [e.id, e]));
 
-  it('has 100+ built-in exercises with 100% unique illustrations and exact catalog updates', () => {
+  it('has 100+ built-in exercises with 100% unique RepDB illustrations and exact catalog updates', () => {
     expect(BUILTIN_EXERCISES.length).toBeGreaterThanOrEqual(100);
     expect(exerciseMap.size).toBe(BUILTIN_EXERCISES.length);
     expect(exerciseMap.has('legs_leg_extension')).toBe(false);
@@ -23,6 +25,21 @@ describe('Forma Workout Analytics & Database', () => {
 
     const uniqueIllustrations = new Set(BUILTIN_EXERCISES.map((e) => e.illustration));
     expect(uniqueIllustrations.size).toBe(BUILTIN_EXERCISES.length);
+
+    for (const ex of BUILTIN_EXERCISES) {
+      const img = EXERCISE_IMAGES[ex.illustration];
+      expect(img, `Missing RepDB image for ${ex.id}`).toBeDefined();
+      expect(Boolean(img.peak || img.main || img.start)).toBe(true);
+    }
+  });
+
+  it('builds chronological per-exercise progress timeline with weights, volume, and 1RM', () => {
+    const demo = createDemoData('2026-12-08');
+    const benchTimeline = getExerciseProgressTimeline('chest_barbell_bench', demo.workouts);
+    expect(benchTimeline.length).toBe(3);
+    expect(benchTimeline.map((p) => p.maxWeight)).toEqual([35, 45, 45]);
+    expect(benchTimeline[0].totalVolume).toBeGreaterThan(0);
+    expect(benchTimeline[1].estimated1RM).toBeGreaterThan(benchTimeline[0].estimated1RM);
   });
 
   it('returns Monday-to-Sunday calendar week strip for any anchor date', () => {

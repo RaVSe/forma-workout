@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  BarChart3,
   Check,
   Copy,
   History,
@@ -17,6 +18,7 @@ import type {
   WorkoutSet,
 } from '../types/workout';
 import { EQUIPMENT_LABELS, MUSCLE_META_MAP } from '../data/muscleMeta';
+import { EXERCISE_IMAGES } from '../data/exerciseImages';
 import { ExerciseIllustration } from './ExerciseIllustration';
 import { formatWeight, getSetSummaryString } from '../utils/analytics';
 import { formatRussianDate } from '../utils/date';
@@ -30,6 +32,7 @@ interface ExerciseSetsSheetProps {
   onUpdateSets: (sets: WorkoutSet[]) => void;
   onUpdateNote: (note: string) => void;
   onRemoveExercise: () => void;
+  onOpenStats?: () => void;
 }
 
 export const ExerciseSetsSheet: React.FC<ExerciseSetsSheetProps> = ({
@@ -40,12 +43,16 @@ export const ExerciseSetsSheet: React.FC<ExerciseSetsSheetProps> = ({
   onUpdateSets,
   onUpdateNote,
   onRemoveExercise,
+  onOpenStats,
 }) => {
   const [showNote, setShowNote] = useState(Boolean(entry?.note));
+  const [showTechnique, setShowTechnique] = useState(false);
 
   if (!entry || !exercise || !history) return null;
 
   const meta = MUSCLE_META_MAP[exercise.muscleGroup];
+  const imgSet = EXERCISE_IMAGES[exercise.illustration];
+  const hasTwoPoses = Boolean(imgSet?.start && imgSet?.peak);
   const weightStep = exercise.equipment === 'dumbbell' || exercise.isCardio ? 1 : 2.5;
 
   const todayBestSet = entry.sets.reduce<{ weight: number; reps: number }>(
@@ -143,19 +150,25 @@ export const ExerciseSetsSheet: React.FC<ExerciseSetsSheetProps> = ({
       <div className="sheet-panel" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-handle" />
 
-        {/* Exercise Identity Header */}
         <div className="sheet-header" style={{ alignItems: 'flex-start' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0 }}>
-            <ExerciseIllustration
-              illustration={exercise.illustration}
-              muscleGroup={exercise.muscleGroup}
-              size={58}
-            />
+            <button
+              type="button"
+              onClick={() => hasTwoPoses && setShowTechnique((v) => !v)}
+              title={hasTwoPoses ? 'Показать фазы движения' : undefined}
+              style={{ borderRadius: 16, flexShrink: 0 }}
+            >
+              <ExerciseIllustration
+                illustration={exercise.illustration}
+                muscleGroup={exercise.muscleGroup}
+                size={60}
+              />
+            </button>
             <div style={{ minWidth: 0 }}>
               <h2
                 style={{
                   margin: 0,
-                  fontSize: 17,
+                  fontSize: 16.5,
                   fontWeight: 800,
                   letterSpacing: '-0.02em',
                   lineHeight: 1.22,
@@ -163,7 +176,7 @@ export const ExerciseSetsSheet: React.FC<ExerciseSetsSheetProps> = ({
               >
                 {exercise.name}
               </h2>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 5 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 5, flexWrap: 'wrap' }}>
                 <span
                   className="lg-badge"
                   style={{
@@ -182,18 +195,64 @@ export const ExerciseSetsSheet: React.FC<ExerciseSetsSheetProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            className="lg-btn lg-btn-icon"
-            onClick={onClose}
-            aria-label="Закрыть"
-          >
-            <X size={18} />
-          </button>
+          <div style={{ display: 'flex', gap: 6 }}>
+            {onOpenStats && (
+              <button
+                type="button"
+                className="lg-btn lg-btn-icon"
+                onClick={onOpenStats}
+                aria-label="График прогресса"
+                title="График прогресса"
+                style={{ color: 'var(--pastel-sky-deep)' }}
+              >
+                <BarChart3 size={17} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="lg-btn lg-btn-icon"
+              onClick={onClose}
+              aria-label="Закрыть"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
-        {/* Scrollable Set Editor Body */}
         <div className="sheet-body">
+          {/* Expandable 2-step technique visual (Start -> Peak) */}
+          {hasTwoPoses && showTechnique && (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: 8,
+                marginBottom: 12,
+              }}
+            >
+              <div className="lg-card-subtle" style={{ padding: 8, textAlign: 'center' }}>
+                <img
+                  src={imgSet.start}
+                  alt="Исходное положение"
+                  style={{ width: '100%', borderRadius: 12, display: 'block' }}
+                />
+                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--ink-muted)', display: 'block', marginTop: 4 }}>
+                  Старт
+                </span>
+              </div>
+              <div className="lg-card-subtle" style={{ padding: 8, textAlign: 'center' }}>
+                <img
+                  src={imgSet.peak}
+                  alt="Пиковая точка"
+                  style={{ width: '100%', borderRadius: 12, display: 'block' }}
+                />
+                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--ink-muted)', display: 'block', marginTop: 4 }}>
+                  Пик
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* Previous workout & Personal Record pills */}
           {(hasPrevSession || history.recordWeight > 0 || beatRecordToday) && (
             <div className="history-strip" style={{ marginTop: 2, marginBottom: 12 }}>
@@ -263,7 +322,6 @@ export const ExerciseSetsSheet: React.FC<ExerciseSetsSheetProps> = ({
             <span />
           </div>
 
-          {/* Individual Editable Set Rows */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
             {entry.sets.map((set, idx) => (
               <div
@@ -376,7 +434,6 @@ export const ExerciseSetsSheet: React.FC<ExerciseSetsSheetProps> = ({
             ))}
           </div>
 
-          {/* Add Set Controls */}
           <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
             <button
               type="button"
@@ -398,7 +455,6 @@ export const ExerciseSetsSheet: React.FC<ExerciseSetsSheetProps> = ({
             )}
           </div>
 
-          {/* Optional Note & Delete Exercise Row */}
           <div style={{ marginTop: 14 }}>
             {showNote ? (
               <input
@@ -411,15 +467,27 @@ export const ExerciseSetsSheet: React.FC<ExerciseSetsSheetProps> = ({
               />
             ) : null}
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <button
-                type="button"
-                className="lg-btn lg-btn-xs"
-                onClick={() => setShowNote((v) => !v)}
-                style={{ color: entry.note ? 'var(--pastel-sky-deep)' : 'var(--ink-muted)' }}
-              >
-                <MessageSquare size={12} /> {showNote ? 'Скрыть заметку' : 'Заметка'}
-              </button>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="lg-btn lg-btn-xs"
+                  onClick={() => setShowNote((v) => !v)}
+                  style={{ color: entry.note ? 'var(--pastel-sky-deep)' : 'var(--ink-muted)' }}
+                >
+                  <MessageSquare size={12} /> {showNote ? 'Скрыть' : 'Заметка'}
+                </button>
+                {hasTwoPoses && (
+                  <button
+                    type="button"
+                    className="lg-btn lg-btn-xs"
+                    onClick={() => setShowTechnique((v) => !v)}
+                    style={{ color: showTechnique ? 'var(--pastel-sky-deep)' : 'var(--ink-muted)' }}
+                  >
+                    {showTechnique ? 'Скрыть фазы' : 'Техника'}
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
                 className="lg-btn lg-btn-xs lg-btn-danger"
@@ -431,7 +499,6 @@ export const ExerciseSetsSheet: React.FC<ExerciseSetsSheetProps> = ({
           </div>
         </div>
 
-        {/* Sticky Done CTA */}
         <div
           style={{
             padding: '12px 18px calc(var(--safe-bottom) + 14px)',

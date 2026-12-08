@@ -16,6 +16,7 @@ import type {
 import { MUSCLE_META_MAP } from '../data/muscleMeta';
 import { ExerciseCard } from './ExerciseCard';
 import { ExerciseSetsSheet } from './ExerciseSetsSheet';
+import { ExerciseProgressSheet } from './ExerciseProgressSheet';
 import {
   formatFriendlyDate,
   formatRussianDate,
@@ -57,6 +58,7 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
 }) => {
   const todayKey = getTodayKey();
   const [activeEntryId, setActiveEntryId] = useState<string | null>(null);
+  const [statsExercise, setStatsExercise] = useState<ExerciseDefinition | null>(null);
 
   const exerciseMap = useMemo(
     () => new Map(allExercises.map((e) => [e.id, e])),
@@ -395,6 +397,18 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
             onRemoveExercise(selectedDate, activeEntry.id);
           }
         }}
+        onOpenStats={() => {
+          if (activeExerciseDef) {
+            setStatsExercise(activeExerciseDef);
+          }
+        }}
+      />
+
+      {/* Per-exercise progress stats modal accessible directly during workout */}
+      <ExerciseProgressSheet
+        exercise={statsExercise}
+        workouts={workouts}
+        onClose={() => setStatsExercise(null)}
       />
     </div>
   );

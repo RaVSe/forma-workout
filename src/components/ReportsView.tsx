@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
   Award,
+  BarChart3,
   Check,
+  ChevronRight,
   Copy,
   Download,
   Eye,
@@ -15,10 +17,13 @@ import type { AppData, ExerciseDefinition } from '../types/workout';
 import { MUSCLE_META_MAP } from '../data/muscleMeta';
 import { ExerciseIllustration } from './ExerciseIllustration';
 import { WeightChart } from './WeightChart';
+import { ExerciseProgressChart } from './ExerciseProgressChart';
+import { ExerciseProgressSheet } from './ExerciseProgressSheet';
 import {
   formatWeight,
   generateAIExportMarkdown,
   getBiggestProgressList,
+  getLoggedExercises,
   getPersonalRecords,
   getTopExercises,
   getWeightAnalytics,
@@ -40,6 +45,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const todayKey = getTodayKey();
   const [copiedAI, setCopiedAI] = useState(false);
   const [showAIPreview, setShowAIPreview] = useState(false);
+  const [selectedChartExId, setSelectedChartExId] = useState<string | null>(null);
+  const [modalExercise, setModalExercise] = useState<ExerciseDefinition | null>(null);
 
   const exerciseMap = useMemo(
     () => new Map(allExercises.map((e) => [e.id, e])),
@@ -50,6 +57,20 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     () => getWeightAnalytics(data.weightLogs, data.profile.heightCm, todayKey),
     [data.weightLogs, data.profile.heightCm, todayKey]
   );
+
+  const loggedExercises = useMemo(
+    () => getLoggedExercises(data.workouts, exerciseMap),
+    [data.workouts, exerciseMap]
+  );
+
+  const activeChartExercise = useMemo(() => {
+    if (loggedExercises.length === 0) return null;
+    if (selectedChartExId) {
+      const found = loggedExercises.find((i) => i.exercise.id === selectedChartExId);
+      if (found) return found.exercise;
+    }
+    return loggedExercises[0].exercise;
+  }, [loggedExercises, selectedChartExId]);
 
   const top3 = useMemo(
     () => getTopExercises(data.workouts, exerciseMap, 3),
@@ -125,6 +146,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   return (
     <div className="page-content">
+      {/* Weight Loss & Trend */}
       <section className="lg-card">
         <div className="section-header">
           <h2 className="section-title">
@@ -168,6 +190,71 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         <WeightChart logs={data.weightLogs} />
       </section>
 
+      {/* Per-Exercise Progress Charts */}
+      <section className="lg-card">
+        <div className="section-header">
+          <h2 className="section-title">
+            <BarChart3 size={17} style={{ color: 'var(--pastel-sky-deep)' }} />
+            Прогресс по упражнениям
+          </h2>
+          {activeChartExercise && (
+            <button
+              type="button"
+              className="lg-btn lg-btn-xs"
+              onClick={() => setModalExercise(activeChartExercise)}
+            >
+              История
+            </button>
+          )}
+        </div>
+
+        {loggedExercises.length === 0 || !activeChartExercise ? (
+          <div style={{ fontSize: 13.5, color: 'var(--ink-muted)', textAlign: 'center', padding: '14px 0' }}>
+            Запишите тренировку, чтобы увидеть графики по упражнениям
+          </div>
+        ) : (
+          <>
+            {/* Scrollable Exercise Selector Chips */}
+            <div className="chip-scroll" style={{ marginBottom: 10 }}>
+              {loggedExercises.map(({ exercise }) => {
+                const isActive = exercise.id === activeChartExercise.id;
+                return (
+                  <button
+                    key={exercise.id}
+                    type="button"
+                    className={`lg-chip ${isActive ? 'active' : ''}`}
+                    style={{ padding: '4px 11px 4px 5px', gap: 7 }}
+                    onClick={() => setSelectedChartExId(exercise.id)}
+                  >
+                    <ExerciseIllustration
+                      illustration={exercise.illustration}
+                      muscleGroup={exercise.muscleGroup}
+                      size={26}
+                    />
+                    <span
+                      style={{
+                        maxWidth: 165,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {exercise.name}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <ExerciseProgressChart
+              exercise={activeChartExercise}
+              workouts={data.workouts}
+              showHistoryList={false}
+            />
+          </>
+        )}
+      </section>
+
+      {/* Top 3 Exercises (tappable to open exercise stats modal) */}
       <section className="lg-card">
         <div className="section-header">
           <h2 className="section-title">
@@ -193,10 +280,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               ][idx];
 
               return (
-                <div
+                <button
                   key={item.exercise.id}
+                  type="button"
+                  onClick={() => setModalExercise(item.exercise)}
                   className="lg-card-subtle"
                   style={{
+                    width: '100%',
+                    textAlign: 'left',
                     padding: '10px 12px',
                     display: 'flex',
                     alignItems: 'center',
@@ -249,13 +340,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       )}
                     </div>
                   </div>
-                </div>
+                  <ChevronRight size={15} style={{ color: 'var(--ink-subtle)', flexShrink: 0 }} />
+                </button>
               );
             })}
           </div>
         )}
       </section>
 
+      {/* Biggest Progress */}
       <section className="lg-card">
         <div className="section-header">
           <h2 className="section-title">
@@ -270,8 +363,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div
+            <button
+              type="button"
+              onClick={() => setModalExercise(topBreakthrough.exercise)}
               style={{
+                width: '100%',
+                textAlign: 'left',
                 padding: 14,
                 borderRadius: 20,
                 background:
@@ -317,13 +414,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     : `${topBreakthrough.bestRepsAtCurrent} повт.`}
                 </div>
               </div>
-            </div>
+              <ChevronRight size={16} style={{ color: 'var(--ink-muted)', flexShrink: 0 }} />
+            </button>
 
             {progressList.slice(1, 4).map((item) => (
-              <div
+              <button
                 key={item.exercise.id}
+                type="button"
+                onClick={() => setModalExercise(item.exercise)}
                 className="lg-card-subtle"
                 style={{
+                  width: '100%',
+                  textAlign: 'left',
                   padding: '9px 12px',
                   display: 'flex',
                   alignItems: 'center',
@@ -359,12 +461,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 >
                   +{item.percentGain}%
                 </span>
-              </div>
+              </button>
             ))}
           </div>
         )}
       </section>
 
+      {/* Personal Records */}
       <section className="lg-card">
         <div className="section-header">
           <h2 className="section-title">
@@ -385,10 +488,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             {personalRecords.slice(0, 8).map((pr) => {
               const meta = MUSCLE_META_MAP[pr.exercise.muscleGroup];
               return (
-                <div
+                <button
                   key={pr.exercise.id}
+                  type="button"
+                  onClick={() => setModalExercise(pr.exercise)}
                   className="lg-card-subtle"
                   style={{
+                    width: '100%',
+                    textAlign: 'left',
                     padding: '9px 12px',
                     display: 'flex',
                     alignItems: 'center',
@@ -431,13 +538,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       </div>
                     )}
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
         )}
       </section>
 
+      {/* AI Export */}
       <section
         className="lg-card"
         style={{
@@ -499,6 +607,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </pre>
         )}
       </section>
+
+      <ExerciseProgressSheet
+        exercise={modalExercise}
+        workouts={data.workouts}
+        onClose={() => setModalExercise(null)}
+      />
     </div>
   );
 };
