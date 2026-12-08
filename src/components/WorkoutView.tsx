@@ -108,9 +108,33 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
     : 0;
   const totalVolume = sessionForDate ? getSessionVolume(sessionForDate) : 0;
 
-  const getPriorHistory = (exerciseId: string) => {
+  const priorHistoryMap = useMemo(() => {
     const priorWorkouts = workouts.filter((w) => w.date < selectedDate);
-    return getExerciseHistory(exerciseId, priorWorkouts, selectedDate);
+    const map = new Map<string, ReturnType<typeof getExerciseHistory>>();
+    if (!sessionForDate) return map;
+    for (const entry of sessionForDate.exercises) {
+      if (!map.has(entry.exerciseId)) {
+        map.set(entry.exerciseId, getExerciseHistory(entry.exerciseId, priorWorkouts, selectedDate));
+      }
+    }
+    return map;
+  }, [workouts, selectedDate, sessionForDate]);
+
+  const getPriorHistory = (exerciseId: string) => {
+    return (
+      priorHistoryMap.get(exerciseId) ?? {
+        exerciseId,
+        lastSessionDate: null,
+        lastSets: [],
+        recordWeight: 0,
+        recordReps: 0,
+        recordDate: null,
+        recordVolume: 0,
+        bestEstimated1RM: 0,
+        sessionCount: 0,
+        totalSets: 0,
+      }
+    );
   };
 
   const activeEntry = useMemo(() => {

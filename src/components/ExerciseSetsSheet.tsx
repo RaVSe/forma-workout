@@ -502,9 +502,8 @@ export const ExerciseSetsSheet: React.FC<ExerciseSetsSheetProps> = ({
         <div
           style={{
             padding: '12px 18px calc(var(--safe-bottom) + 14px)',
-            borderTop: '1px solid rgba(255,255,255,0.85)',
-            background: 'rgba(255, 255, 255, 0.88)',
-            backdropFilter: 'blur(20px)',
+            borderTop: '1px solid rgba(203, 213, 225, 0.45)',
+            background: '#ffffff',
             flexShrink: 0,
           }}
         >

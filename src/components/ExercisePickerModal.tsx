@@ -64,15 +64,18 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
   const [customEquipment, setCustomEquipment] = useState<EquipmentType>('dumbbell');
 
   const historyMap = useMemo(() => {
+    if (!isOpen) return new Map<string, ReturnType<typeof getExerciseHistory>>();
+    const seenIds = new Set<string>();
+    for (const w of workouts) {
+      for (const e of w.exercises) seenIds.add(e.exerciseId);
+    }
     const map = new Map<string, ReturnType<typeof getExerciseHistory>>();
-    for (const ex of allExercises) {
-      const h = getExerciseHistory(ex.id, workouts, activeDate);
-      if (h.sessionCount > 0) {
-        map.set(ex.id, h);
-      }
+    for (const id of seenIds) {
+      const h = getExerciseHistory(id, workouts, activeDate);
+      if (h.sessionCount > 0) map.set(id, h);
     }
     return map;
-  }, [allExercises, workouts, activeDate]);
+  }, [isOpen, workouts, activeDate]);
 
   const recentIds = useMemo(() => {
     const map = new Map<string, string>();
@@ -402,6 +405,7 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
                   <button
                     key={ex.id}
                     type="button"
+                    className="picker-row"
                     onClick={() => toggleSelect(ex.id)}
                     style={{
                       width: '100%',
@@ -412,15 +416,14 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
                       padding: '10px 12px',
                       borderRadius: 20,
                       background: isSelected
-                        ? 'linear-gradient(145deg, rgba(224, 240, 255, 0.92), rgba(235, 229, 255, 0.85))'
-                        : 'rgba(255, 255, 255, 0.72)',
+                        ? 'linear-gradient(145deg, #e1efff, #ece6ff)'
+                        : '#ffffff',
                       border: isSelected
-                        ? '1px solid #ffffff'
-                        : '1px solid rgba(255, 255, 255, 0.9)',
+                        ? '1px solid rgba(154, 186, 238, 0.72)'
+                        : '1px solid rgba(203, 213, 225, 0.45)',
                       boxShadow: isSelected
-                        ? '0 8px 20px -8px rgba(86, 128, 204, 0.28), inset 0 1.5px 1px #ffffff'
-                        : '0 3px 10px -4px rgba(71, 85, 105, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.95)',
-                      transition: 'all 0.16s ease',
+                        ? '0 4px 12px -5px rgba(86, 128, 204, 0.28)'
+                        : '0 2px 6px -3px rgba(51, 65, 85, 0.08)',
                     }}
                   >
                     <ExerciseIllustration
@@ -541,9 +544,8 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
           <div
             style={{
               padding: '12px 18px calc(var(--safe-bottom) + 14px)',
-              borderTop: '1px solid rgba(255,255,255,0.85)',
-              background: 'rgba(255, 255, 255, 0.85)',
-              backdropFilter: 'blur(20px)',
+              borderTop: '1px solid rgba(203, 213, 225, 0.45)',
+              background: '#ffffff',
               flexShrink: 0,
             }}
           >

@@ -428,12 +428,7 @@ export const App: React.FC = () => {
   if (!data.profile.onboardingCompleted) {
     return (
       <>
-        <div className="app-backdrop" aria-hidden="true">
-          <div className="ambient-orb ambient-orb-1" />
-          <div className="ambient-orb ambient-orb-2" />
-          <div className="ambient-orb ambient-orb-3" />
-          <div className="ambient-orb ambient-orb-4" />
-        </div>
+        <div className="app-backdrop" aria-hidden="true" />
         <OnboardingModal
           onCompletePersonal={handleCompletePersonal}
           onStartDemo={handleStartDemo}
@@ -442,14 +437,16 @@ export const App: React.FC = () => {
     );
   }
 
+  const paneClass = (tab: TabKey) => {
+    if (activeTab !== tab) return 'tab-pane';
+    if (tabDirection === 'right') return 'tab-pane active dir-right';
+    if (tabDirection === 'left') return 'tab-pane active dir-left';
+    return 'tab-pane active';
+  };
+
   return (
     <>
-      <div className="app-backdrop" aria-hidden="true">
-        <div className="ambient-orb ambient-orb-1" />
-        <div className="ambient-orb ambient-orb-2" />
-        <div className="ambient-orb ambient-orb-3" />
-        <div className="ambient-orb ambient-orb-4" />
-      </div>
+      <div className="app-backdrop" aria-hidden="true" />
 
       {toast && (
         <div className="lg-toast" role="status" aria-live="polite">
@@ -464,9 +461,7 @@ export const App: React.FC = () => {
             <div className="brand-dot" aria-hidden="true">
               <Dumbbell size={17} strokeWidth={2.2} color="#2f4d78" />
             </div>
-            <h1 key={activeTab} className="page-title page-title-anim">
-              {TAB_TITLES[activeTab]}
-            </h1>
+            <h1 className="page-title">{TAB_TITLES[activeTab]}</h1>
           </div>
 
           <button
@@ -481,68 +476,63 @@ export const App: React.FC = () => {
         </header>
 
         <main
-          style={{ flex: 1, overflowX: 'clip' }}
+          style={{ flex: 1, overflowX: 'hidden', touchAction: 'pan-y' }}
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
         >
-          <div
-            key={activeTab}
-            className={`tab-stage tab-stage-${tabDirection}`}
-          >
-            {activeTab === 'workout' && (
-              <WorkoutView
-                selectedDate={selectedDate}
-                onSelectDate={setSelectedDate}
-                workouts={data.workouts}
-                allExercises={allExercises}
-                onOpenPicker={() => setPickerOpen(true)}
-                onUpdateWorkoutTitle={handleUpdateWorkoutTitle}
-                onUpdateExerciseSets={handleUpdateExerciseSets}
-                onUpdateExerciseNote={handleUpdateExerciseNote}
-                onRemoveExercise={handleRemoveExercise}
-                onCloneWorkoutToDate={handleCloneWorkoutToDate}
-                daysSinceLastWeighIn={weightAnalytics.daysSinceLastLog}
-                onGoToBodyTab={() => navigateTab('body')}
-              />
-            )}
+          <div className={paneClass('workout')}>
+            <WorkoutView
+              selectedDate={selectedDate}
+              onSelectDate={setSelectedDate}
+              workouts={data.workouts}
+              allExercises={allExercises}
+              onOpenPicker={() => setPickerOpen(true)}
+              onUpdateWorkoutTitle={handleUpdateWorkoutTitle}
+              onUpdateExerciseSets={handleUpdateExerciseSets}
+              onUpdateExerciseNote={handleUpdateExerciseNote}
+              onRemoveExercise={handleRemoveExercise}
+              onCloneWorkoutToDate={handleCloneWorkoutToDate}
+              daysSinceLastWeighIn={weightAnalytics.daysSinceLastLog}
+              onGoToBodyTab={() => navigateTab('body')}
+            />
+          </div>
 
-            {activeTab === 'calendar' && (
-              <CalendarView
-                workouts={data.workouts}
-                allExercises={allExercises}
-                selectedDate={calendarDate}
-                onSelectDate={setCalendarDate}
-                onOpenDateInWorkout={(dateKey) => {
-                  setSelectedDate(dateKey);
-                  navigateTab('workout');
-                }}
-                onCloneWorkoutToToday={(session) =>
-                  handleCloneWorkoutToDate(session, getTodayKey())
-                }
-              />
-            )}
+          <div className={paneClass('calendar')}>
+            <CalendarView
+              workouts={data.workouts}
+              allExercises={allExercises}
+              selectedDate={calendarDate}
+              onSelectDate={setCalendarDate}
+              onOpenDateInWorkout={(dateKey) => {
+                setSelectedDate(dateKey);
+                navigateTab('workout');
+              }}
+              onCloneWorkoutToToday={(session) =>
+                handleCloneWorkoutToDate(session, getTodayKey())
+              }
+            />
+          </div>
 
-            {activeTab === 'reports' && (
-              <ReportsView
-                data={data}
-                allExercises={allExercises}
-                onNotify={showToast}
-              />
-            )}
+          <div className={paneClass('reports')}>
+            <ReportsView
+              data={data}
+              allExercises={allExercises}
+              onNotify={showToast}
+            />
+          </div>
 
-            {activeTab === 'body' && (
-              <BodyProfileView
-                data={data}
-                onUpdateProfile={handleUpdateProfile}
-                onAddWeightLog={handleAddWeightLog}
-                onUpdateWeightLog={handleUpdateWeightLog}
-                onDeleteWeightLog={handleDeleteWeightLog}
-                onImportBackup={handleImportBackup}
-                onResetToFresh={handleResetToFresh}
-                onLoadDemo={handleStartDemo}
-                onNotify={showToast}
-              />
-            )}
+          <div className={paneClass('body')}>
+            <BodyProfileView
+              data={data}
+              onUpdateProfile={handleUpdateProfile}
+              onAddWeightLog={handleAddWeightLog}
+              onUpdateWeightLog={handleUpdateWeightLog}
+              onDeleteWeightLog={handleDeleteWeightLog}
+              onImportBackup={handleImportBackup}
+              onResetToFresh={handleResetToFresh}
+              onLoadDemo={handleStartDemo}
+              onNotify={showToast}
+            />
           </div>
         </main>
       </div>
