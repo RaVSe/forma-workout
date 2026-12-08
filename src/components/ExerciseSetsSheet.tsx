@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BarChart3,
   Check,
@@ -19,6 +19,7 @@ import type {
 } from '../types/workout';
 import { EQUIPMENT_LABELS, MUSCLE_META_MAP } from '../data/muscleMeta';
 import { EXERCISE_IMAGES } from '../data/exerciseImages';
+import { BottomSheet } from './BottomSheet';
 import { ExerciseIllustration } from './ExerciseIllustration';
 import { formatWeight, getSetSummaryString } from '../utils/analytics';
 import { formatRussianDate } from '../utils/date';
@@ -47,6 +48,11 @@ export const ExerciseSetsSheet: React.FC<ExerciseSetsSheetProps> = ({
 }) => {
   const [showNote, setShowNote] = useState(Boolean(entry?.note));
   const [showTechnique, setShowTechnique] = useState(false);
+
+  useEffect(() => {
+    setShowNote(Boolean(entry?.note));
+    setShowTechnique(false);
+  }, [entry?.id]);
 
   if (!entry || !exercise || !history) return null;
 
@@ -139,87 +145,105 @@ export const ExerciseSetsSheet: React.FC<ExerciseSetsSheetProps> = ({
     onClose();
   };
 
-  return (
-    <div
-      className="sheet-overlay"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label={exercise.name}
-    >
-      <div className="sheet-panel" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-handle" />
-
-        <div className="sheet-header" style={{ alignItems: 'flex-start' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0 }}>
-            <button
-              type="button"
-              onClick={() => hasTwoPoses && setShowTechnique((v) => !v)}
-              title={hasTwoPoses ? 'Показать фазы движения' : undefined}
-              style={{ borderRadius: 16, flexShrink: 0 }}
+  const sheetHeader = (
+    <div className="sheet-header" style={{ alignItems: 'flex-start' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0 }}>
+        <button
+          type="button"
+          onClick={() => hasTwoPoses && setShowTechnique((v) => !v)}
+          title={hasTwoPoses ? 'Показать фазы движения' : undefined}
+          style={{ borderRadius: 16, flexShrink: 0 }}
+        >
+          <ExerciseIllustration
+            illustration={exercise.illustration}
+            muscleGroup={exercise.muscleGroup}
+            size={60}
+          />
+        </button>
+        <div style={{ minWidth: 0 }}>
+          <h2
+            style={{
+              margin: 0,
+              fontSize: 16.5,
+              fontWeight: 800,
+              letterSpacing: '-0.02em',
+              lineHeight: 1.22,
+            }}
+          >
+            {exercise.name}
+          </h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 5, flexWrap: 'wrap' }}>
+            <span
+              className="lg-badge"
+              style={{
+                background: meta.pastelBg,
+                color: meta.accentColor,
+                fontSize: 11,
+                padding: '2px 8px',
+              }}
             >
-              <ExerciseIllustration
-                illustration={exercise.illustration}
-                muscleGroup={exercise.muscleGroup}
-                size={60}
-              />
-            </button>
-            <div style={{ minWidth: 0 }}>
-              <h2
-                style={{
-                  margin: 0,
-                  fontSize: 16.5,
-                  fontWeight: 800,
-                  letterSpacing: '-0.02em',
-                  lineHeight: 1.22,
-                }}
-              >
-                {exercise.name}
-              </h2>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 5, flexWrap: 'wrap' }}>
-                <span
-                  className="lg-badge"
-                  style={{
-                    background: meta.pastelBg,
-                    color: meta.accentColor,
-                    fontSize: 11,
-                    padding: '2px 8px',
-                  }}
-                >
-                  {meta.shortLabel}
-                </span>
-                <span style={{ fontSize: 12, color: 'var(--ink-muted)', fontWeight: 550 }}>
-                  {EQUIPMENT_LABELS[exercise.equipment]}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: 6 }}>
-            {onOpenStats && (
-              <button
-                type="button"
-                className="lg-btn lg-btn-icon"
-                onClick={onOpenStats}
-                aria-label="График прогресса"
-                title="График прогресса"
-                style={{ color: 'var(--pastel-sky-deep)' }}
-              >
-                <BarChart3 size={17} />
-              </button>
-            )}
-            <button
-              type="button"
-              className="lg-btn lg-btn-icon"
-              onClick={onClose}
-              aria-label="Закрыть"
-            >
-              <X size={18} />
-            </button>
+              {meta.shortLabel}
+            </span>
+            <span style={{ fontSize: 12, color: 'var(--ink-muted)', fontWeight: 550 }}>
+              {EQUIPMENT_LABELS[exercise.equipment]}
+            </span>
           </div>
         </div>
+      </div>
 
-        <div className="sheet-body">
+      <div style={{ display: 'flex', gap: 6 }}>
+        {onOpenStats && (
+          <button
+            type="button"
+            className="lg-btn lg-btn-icon"
+            onClick={onOpenStats}
+            aria-label="График прогресса"
+            title="График прогресса"
+            style={{ color: 'var(--pastel-sky-deep)' }}
+          >
+            <BarChart3 size={17} />
+          </button>
+        )}
+        <button
+          type="button"
+          className="lg-btn lg-btn-icon"
+          onClick={onClose}
+          aria-label="Закрыть"
+        >
+          <X size={18} />
+        </button>
+      </div>
+    </div>
+  );
+
+  const sheetFooter = (
+    <div
+      style={{
+        padding: '12px 18px calc(var(--safe-bottom) + 14px)',
+        borderTop: '1px solid rgba(203, 213, 225, 0.45)',
+        background: '#ffffff',
+        flexShrink: 0,
+      }}
+    >
+      <button
+        type="button"
+        className="lg-btn lg-btn-primary lg-btn-block"
+        onClick={onClose}
+      >
+        <Check size={17} /> Готово
+      </button>
+    </div>
+  );
+
+  return (
+    <BottomSheet
+      isOpen={true}
+      onClose={onClose}
+      ariaLabel={exercise.name}
+      zIndex={100}
+      header={sheetHeader}
+      footer={sheetFooter}
+    >
           {/* Expandable 2-step technique visual (Start -> Peak) */}
           {hasTwoPoses && showTechnique && (
             <div
@@ -497,25 +521,6 @@ export const ExerciseSetsSheet: React.FC<ExerciseSetsSheetProps> = ({
               </button>
             </div>
           </div>
-        </div>
-
-        <div
-          style={{
-            padding: '12px 18px calc(var(--safe-bottom) + 14px)',
-            borderTop: '1px solid rgba(203, 213, 225, 0.45)',
-            background: '#ffffff',
-            flexShrink: 0,
-          }}
-        >
-          <button
-            type="button"
-            className="lg-btn lg-btn-primary lg-btn-block"
-            onClick={onClose}
-          >
-            <Check size={17} /> Готово
-          </button>
-        </div>
-      </div>
-    </div>
+    </BottomSheet>
   );
 };

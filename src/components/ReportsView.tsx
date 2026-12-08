@@ -32,12 +32,13 @@ import { formatRussianDate, getTodayKey } from '../utils/date';
 import { copyTextToClipboard, triggerFileDownload } from '../utils/storage';
 
 interface ReportsViewProps {
+  isActive: boolean;
   data: AppData;
   allExercises: ExerciseDefinition[];
   onNotify: (message: string) => void;
 }
 
-export const ReportsView: React.FC<ReportsViewProps> = ({
+const ReportsViewInner: React.FC<ReportsViewProps> = ({
   data,
   allExercises,
   onNotify,
@@ -87,9 +88,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     [data.workouts, exerciseMap]
   );
 
-  const aiMarkdown = useMemo(
-    () => generateAIExportMarkdown(data, allExercises, todayKey),
-    [data, allExercises, todayKey]
+  // Lazy AI markdown preview: NEVER compute during normal taps or tab switches
+  const previewMarkdown = useMemo(
+    () => (showAIPreview ? generateAIExportMarkdown(data, allExercises, todayKey) : ''),
+    [showAIPreview, data, allExercises, todayKey]
   );
 
   const totalWorkouts = data.workouts.filter((w) => w.exercises.length > 0).length;
@@ -119,8 +121,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   const handleDownloadAI = async () => {
     try {
+      const md = generateAIExportMarkdown(data, allExercises, todayKey);
       const mode = await triggerFileDownload(
-        aiMarkdown,
+        md,
         `forma-ai-report-${todayKey}.md`,
         'text/markdown;charset=utf-8',
         'Отчет тренировок Forma для ИИ'
@@ -132,7 +135,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   };
 
   const handleCopyAI = async () => {
-    const ok = await copyTextToClipboard(aiMarkdown);
+    const md = generateAIExportMarkdown(data, allExercises, todayKey);
+    const ok = await copyTextToClipboard(md);
     if (ok) {
       setCopiedAI(true);
       onNotify('Данные скопированы');
@@ -603,7 +607,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
             }}
           >
-            {aiMarkdown}
+            {previewMarkdown}
           </pre>
         )}
       </section>
@@ -616,3 +620,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     </div>
   );
 };
+
+export const ReportsView = React.memo(
+  ReportsViewInner,
+  (prev, next) => !prev.isActive && !next.isActive
+);

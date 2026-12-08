@@ -67,8 +67,12 @@ body {
   font-size: 15px;
   line-height: 1.42;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
   overscroll-behavior-y: contain;
+}
+
+.sheet-scroll-lock {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
 }
 
 button,
@@ -123,8 +127,9 @@ input[type='number'] {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
+  overflow-x: clip;
   padding-top: calc(var(--safe-top) + 10px);
-  padding-bottom: calc(var(--safe-bottom) + 98px);
+  padding-bottom: calc(var(--safe-bottom) + 112px);
 }
 
 @media (min-width: 540px) {
@@ -147,7 +152,7 @@ input[type='number'] {
   }
 }
 
-/* Crisp GPU-only tab pane animations (no unmount/remount jank, no scale wobble) */
+/* Crisp GPU-only tab pane animations (no lingering transform layer after settle) */
 .tab-pane {
   display: none;
 }
@@ -157,17 +162,17 @@ input[type='number'] {
 }
 
 .tab-pane.active.dir-right {
-  animation: paneFromRight 0.21s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: paneFromRight 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .tab-pane.active.dir-left {
-  animation: paneFromLeft 0.21s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: paneFromLeft 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes paneFromRight {
   from {
-    opacity: 0.4;
-    transform: translate3d(18px, 0, 0);
+    opacity: 0.45;
+    transform: translate3d(14px, 0, 0);
   }
   to {
     opacity: 1;
@@ -177,8 +182,8 @@ input[type='number'] {
 
 @keyframes paneFromLeft {
   from {
-    opacity: 0.4;
-    transform: translate3d(-18px, 0, 0);
+    opacity: 0.45;
+    transform: translate3d(-14px, 0, 0);
   }
   to {
     opacity: 1;
@@ -197,12 +202,80 @@ input[type='number'] {
   contain: layout style;
 }
 
-.exercise-compact-card {
-  transition: transform 0.12s ease-out;
+.exercise-list-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  position: relative;
 }
 
-.exercise-compact-card:active {
-  transform: scale(0.985);
+.exercise-slot {
+  position: relative;
+  border-radius: var(--r-lg);
+}
+
+.exercise-delete-track {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-lg);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 20px;
+  background: linear-gradient(90deg, #ffe7ee 0%, #ffd8e3 100%);
+  border: 1px solid rgba(235, 162, 178, 0.72);
+  color: #b53d56;
+  font-size: 13.5px;
+  font-weight: 750;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.exercise-delete-track.armed {
+  background: linear-gradient(90deg, #ffd3df 0%, #ffbccf 100%);
+  border-color: rgba(220, 118, 142, 0.88);
+  color: #961e38;
+}
+
+.exercise-compact-card {
+  position: relative;
+  z-index: 2;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: pan-y;
+}
+
+.exercise-compact-card.is-dragging {
+  z-index: 30;
+  border-color: rgba(124, 168, 235, 0.85);
+  box-shadow:
+    0 16px 32px -10px rgba(30, 41, 59, 0.28),
+    0 0 0 2px rgba(164, 198, 248, 0.45),
+    inset 0 2px 0 #ffffff;
+}
+
+.exercise-compact-card.is-swipe-deleting {
+  z-index: 30;
+  border-color: rgba(235, 162, 178, 0.85);
+  box-shadow:
+    0 10px 24px -10px rgba(181, 61, 86, 0.26),
+    inset 0 1.5px 0 #ffffff;
+}
+
+.drag-hint-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #e7f1ff, #f1ebff);
+  border: 1px solid rgba(164, 193, 240, 0.55);
+  color: #2f4f80;
+  font-size: 12px;
+  font-weight: 650;
 }
 
 .lg-card-subtle {
@@ -422,8 +495,7 @@ input[type='number'] {
 }
 
 .picker-row {
-  content-visibility: auto;
-  contain-intrinsic-size: 76px;
+  contain: layout style;
 }
 
 /* ==================== Header & Navigation Dock ==================== */
@@ -725,16 +797,17 @@ input[type='number'] {
   color: #1f6b4e;
 }
 
-/* ==================== Modal / Bottom Sheet (90Hz GPU-Fast) ==================== */
+/* ==================== Modal / Bottom Sheet (90Hz GPU-Fast Portal) ==================== */
 .sheet-overlay {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 100;
   background: rgba(15, 23, 42, 0.34);
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  animation: overlayIn 0.16s ease-out;
+  overscroll-behavior: contain;
+  animation: overlayIn 0.15s ease-out;
 }
 
 @media (min-width: 540px) {
@@ -756,7 +829,8 @@ input[type='number'] {
 .sheet-panel {
   width: 100%;
   max-width: 480px;
-  max-height: 90dvh;
+  max-height: 92%;
+  max-height: 92dvh;
   display: flex;
   flex-direction: column;
   background: linear-gradient(180deg, #ffffff 0%, #f8fafd 100%);
@@ -764,8 +838,7 @@ input[type='number'] {
   border-radius: 28px 28px 0 0;
   box-shadow: 0 -10px 32px rgba(15, 23, 42, 0.16), inset 0 2px 0 #ffffff;
   overflow: hidden;
-  will-change: transform;
-  animation: sheetUp 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: sheetUp 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (min-width: 540px) {
@@ -777,8 +850,8 @@ input[type='number'] {
 
 @keyframes sheetUp {
   from {
-    transform: translate3d(0, 36px, 0);
-    opacity: 0.6;
+    transform: translate3d(0, 32px, 0);
+    opacity: 0.65;
   }
   to {
     transform: translate3d(0, 0, 0);
@@ -786,12 +859,30 @@ input[type='number'] {
   }
 }
 
+.sheet-drag-zone {
+  flex-shrink: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+
+.sheet-drag-zone:active {
+  cursor: grabbing;
+}
+
+.sheet-handle-hit {
+  padding: 10px 0 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .sheet-handle {
-  width: 42px;
-  height: 4.5px;
+  width: 44px;
+  height: 5px;
   border-radius: 99px;
-  background: rgba(148, 163, 184, 0.38);
-  margin: 10px auto 4px;
+  background: rgba(148, 163, 184, 0.44);
   flex-shrink: 0;
 }
 
@@ -799,15 +890,17 @@ input[type='number'] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 16px 12px;
+  padding: 4px 16px 12px;
   gap: 12px;
   flex-shrink: 0;
 }
 
 .sheet-body {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior-y: contain;
+  touch-action: pan-y;
   padding: 0 16px calc(var(--safe-bottom) + 20px);
   -webkit-overflow-scrolling: touch;
 }
@@ -817,9 +910,11 @@ input[type='number'] {
   display: flex;
   gap: 7px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   padding: 2px 0 6px;
   scrollbar-width: none;
-  touch-action: pan-x;
+  touch-action: pan-x pan-y;
+  -webkit-overflow-scrolling: touch;
 }
 
 .chip-scroll::-webkit-scrollbar {
@@ -944,11 +1039,11 @@ input[type='number'] {
   top: calc(var(--safe-top) + 12px);
   left: 50%;
   transform: translate3d(-50%, 0, 0);
-  z-index: 90;
+  z-index: 150;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 18px;
+  padding: 9px 16px;
   border-radius: var(--r-pill);
   background: linear-gradient(145deg, #ffffff, #eef6ff);
   border: 1px solid rgba(186, 210, 240, 0.7);
@@ -958,6 +1053,18 @@ input[type='number'] {
   color: var(--ink-primary);
   animation: toastIn 0.18s ease-out;
   max-width: calc(100vw - 32px);
+}
+
+.lg-toast-undo {
+  margin-left: 4px;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  background: linear-gradient(145deg, #deeeff, #eae4ff);
+  border: 1px solid rgba(154, 186, 238, 0.65);
+  color: #244472;
+  font-size: 12px;
+  font-weight: 750;
+  white-space: nowrap;
 }
 
 @keyframes toastIn {

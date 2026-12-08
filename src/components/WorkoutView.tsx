@@ -1,14 +1,17 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUpDown,
   Calendar,
   Copy,
   Dumbbell,
   Plus,
   RotateCcw,
   Scale,
+  Trash2,
 } from 'lucide-react';
 import type {
   ExerciseDefinition,
+  ExerciseHistorySummary,
   WorkoutExerciseEntry,
   WorkoutSession,
   WorkoutSet,
@@ -28,6 +31,7 @@ import {
 import { getExerciseHistory, getSessionVolume } from '../utils/analytics';
 
 interface WorkoutViewProps {
+  isActive: boolean;
   selectedDate: string;
   onSelectDate: (dateKey: string) => void;
   workouts: WorkoutSession[];
@@ -37,12 +41,34 @@ interface WorkoutViewProps {
   onUpdateExerciseSets: (dateKey: string, entryId: string, sets: WorkoutSet[]) => void;
   onUpdateExerciseNote: (dateKey: string, entryId: string, note: string) => void;
   onRemoveExercise: (dateKey: string, entryId: string) => void;
+  onReorderExercises: (dateKey: string, fromIdx: number, toIdx: number) => void;
   onCloneWorkoutToDate: (sourceSession: WorkoutSession, targetDate: string) => void;
   daysSinceLastWeighIn: number | null;
   onGoToBodyTab: () => void;
+  onCardDragActiveChange?: (dragging: boolean) => void;
 }
 
-export const WorkoutView: React.FC<WorkoutViewProps> = ({
+const LONG_PRESS_MS = 250;
+const MOVE_CANCEL_PX = 8;
+
+interface SlotMetric {
+  id: string;
+  top: number;
+  height: number;
+  midY: number;
+}
+
+function vibrateSafe(ms: number): void {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+const WorkoutViewInner: React.FC<WorkoutViewProps> = ({
   selectedDate,
   onSelectDate,
   workouts,
@@ -52,13 +78,24 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
   onUpdateExerciseSets,
   onUpdateExerciseNote,
   onRemoveExercise,
+  onReorderExercises,
   onCloneWorkoutToDate,
   daysSinceLastWeighIn,
   onGoToBodyTab,
+  onCardDragActiveChange,
 }) => {
   const todayKey = getTodayKey();
   const [activeEntryId, setActiveEntryId] = useState<string | null>(null);
   const [statsExercise, setStatsExercise] = useState<ExerciseDefinition | null>(null);
+  const [draggingEntryId, setDraggingEntryId] = useState<string | null>(null);
+
+  const slotRefs = useRef(new Map<string, HTMLDivElement>());
+  const cardRefs = useRef(new Map<string, HTMLButtonElement>());
+  const trackRefs = useRef(new Map<string, HTMLDivElement>());
+  const trackLabelRefs = useRef(new Map<string, HTMLSpanElement>());
+
+  const activeGestureCleanupRef = useRef<(() => void) | null>(null);
+  const suppressClickRef = useRef(false);
 
   const exerciseMap = useMemo(
     () => new Map(allExercises.map((e) => [e.id, e])),
@@ -108,34 +145,412 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
     : 0;
   const totalVolume = sessionForDate ? getSessionVolume(sessionForDate) : 0;
 
+  // Cache prior history so tapping +/-/check on today's sets does ZERO history rescans
+  const priorHistoryCacheRef = useRef<{
+    cacheKey: string;
+    map: Map<string, ExerciseHistorySummary>;
+  }>({ cacheKey: '', map: new Map() });
+
   const priorHistoryMap = useMemo(() => {
-    const priorWorkouts = workouts.filter((w) => w.date < selectedDate);
-    const map = new Map<string, ReturnType<typeof getExerciseHistory>>();
-    if (!sessionForDate) return map;
-    for (const entry of sessionForDate.exercises) {
-      if (!map.has(entry.exerciseId)) {
-        map.set(entry.exerciseId, getExerciseHistory(entry.exerciseId, priorWorkouts, selectedDate));
+    const exerciseIds = sessionForDate
+      ? sessionForDate.exercises.map((e) => e.exerciseId)
+      : [];
+    if (exerciseIds.length === 0) return new Map<string, ExerciseHistorySummary>();
+
+    let priorStamp = '';
+    for (let i = 0; i < workouts.length; i += 1) {
+      const w = workouts[i];
+      if (w.date < selectedDate) {
+        priorStamp += `${w.date}:${w.updatedAt}|`;
       }
     }
+    const cacheKey = `${selectedDate}#${exerciseIds.join(',')}#${priorStamp}`;
+    if (priorHistoryCacheRef.current.cacheKey === cacheKey) {
+      return priorHistoryCacheRef.current.map;
+    }
+
+    const priorWorkouts = workouts.filter((w) => w.date < selectedDate);
+    const map = new Map<string, ExerciseHistorySummary>();
+    for (const exId of exerciseIds) {
+      if (!map.has(exId)) {
+        map.set(exId, getExerciseHistory(exId, priorWorkouts, selectedDate));
+      }
+    }
+    priorHistoryCacheRef.current = { cacheKey, map };
     return map;
   }, [workouts, selectedDate, sessionForDate]);
 
-  const getPriorHistory = (exerciseId: string) => {
-    return (
-      priorHistoryMap.get(exerciseId) ?? {
-        exerciseId,
-        lastSessionDate: null,
-        lastSets: [],
-        recordWeight: 0,
-        recordReps: 0,
-        recordDate: null,
-        recordVolume: 0,
-        bestEstimated1RM: 0,
-        sessionCount: 0,
-        totalSets: 0,
+  const getPriorHistory = useCallback(
+    (exerciseId: string): ExerciseHistorySummary => {
+      return (
+        priorHistoryMap.get(exerciseId) ?? {
+          exerciseId,
+          lastSessionDate: null,
+          lastSets: [],
+          recordWeight: 0,
+          recordReps: 0,
+          recordDate: null,
+          recordVolume: 0,
+          bestEstimated1RM: 0,
+          sessionCount: 0,
+          totalSets: 0,
+        }
+      );
+    },
+    [priorHistoryMap]
+  );
+
+  // Clean up any active drag gesture on unmount
+  useEffect(() => {
+    return () => {
+      activeGestureCleanupRef.current?.();
+      activeGestureCleanupRef.current = null;
+    };
+  }, []);
+
+  const clearSlotStyles = useCallback((ids: string[]) => {
+    for (const id of ids) {
+      const slot = slotRefs.current.get(id);
+      const card = cardRefs.current.get(id);
+      const track = trackRefs.current.get(id);
+      const label = trackLabelRefs.current.get(id);
+      if (slot) {
+        slot.style.transition = '';
+        slot.style.transform = '';
+        slot.style.zIndex = '';
       }
-    );
-  };
+      if (card) {
+        card.style.transition = '';
+        card.style.transform = '';
+        card.style.opacity = '';
+        card.style.willChange = '';
+        card.classList.remove('is-dragging', 'is-swipe-deleting');
+      }
+      if (track) {
+        track.style.opacity = '0';
+        track.classList.remove('armed');
+      }
+      if (label) {
+        label.textContent = 'Свайп вправо до конца';
+      }
+    }
+  }, []);
+
+  const startCardPress = useCallback(
+    (
+      entryId: string,
+      fromIdx: number,
+      startX: number,
+      startY: number,
+      isTouch: boolean
+    ) => {
+      const exercises = sessionForDate?.exercises ?? [];
+      if (exercises.length === 0) return;
+
+      activeGestureCleanupRef.current?.();
+
+      const allIds = exercises.map((e) => e.id);
+      let activated = false;
+      let axis: 'none' | 'reorder' | 'delete' = 'none';
+      let currentToIdx = fromIdx;
+      let deleteArmed = false;
+      let cardWidth = 320;
+      let dragStep = 84;
+      let slots: SlotMetric[] = [];
+      let lastDx = 0;
+      let lastDy = 0;
+      let rafId = 0;
+      let pendingMove = false;
+      let latestX = startX;
+      let latestY = startY;
+
+      const applyFrame = () => {
+        rafId = 0;
+        if (!pendingMove || !activated) return;
+        pendingMove = false;
+
+        const dx = latestX - startX;
+        const dy = latestY - startY;
+        lastDx = dx;
+        lastDy = dy;
+
+        const card = cardRefs.current.get(entryId);
+        const track = trackRefs.current.get(entryId);
+        const label = trackLabelRefs.current.get(entryId);
+        if (!card) return;
+
+        // Axis selection and graceful switching near origin
+        if (axis === 'none') {
+          if (dx > 12 && dx > Math.abs(dy) * 1.15) {
+            axis = 'delete';
+          } else if (Math.abs(dy) > 10 && slots.length > 1) {
+            axis = 'reorder';
+          } else if (slots.length === 1 && dx > 10) {
+            axis = 'delete';
+          }
+        } else if (axis === 'delete' && dx <= 6 && Math.abs(dy) > 14 && slots.length > 1) {
+          axis = 'reorder';
+          deleteArmed = false;
+          card.classList.remove('is-swipe-deleting');
+          if (track) {
+            track.style.opacity = '0';
+            track.classList.remove('armed');
+          }
+        } else if (axis === 'reorder' && currentToIdx === fromIdx && Math.abs(dy) < 16 && dx > 28) {
+          axis = 'delete';
+          for (const s of slots) {
+            if (s.id !== entryId) {
+              const sib = slotRefs.current.get(s.id);
+              if (sib) sib.style.transform = 'translate3d(0, 0, 0)';
+            }
+          }
+        }
+
+        if (axis === 'delete') {
+          const clampedDx = Math.max(0, dx);
+          const deleteThreshold = Math.max(150, cardWidth * 0.56);
+
+          card.style.transition = 'none';
+          card.style.transform = `translate3d(${clampedDx}px, 0, 0)`;
+          card.classList.add('is-swipe-deleting');
+
+          if (track) {
+            track.style.opacity = String(Math.min(1, clampedDx / 70));
+          }
+
+          const isArmed = clampedDx >= deleteThreshold;
+          if (isArmed !== deleteArmed) {
+            deleteArmed = isArmed;
+            if (track) track.classList.toggle('armed', isArmed);
+            if (label) {
+              label.textContent = isArmed
+                ? 'Отпустите для удаления'
+                : 'Свайп вправо до конца';
+            }
+            if (isArmed) vibrateSafe(18);
+          }
+          return;
+        }
+
+        if (axis === 'reorder') {
+          card.style.transition = 'none';
+          card.style.transform = `translate3d(0, ${dy}px, 0) scale(1.022)`;
+          if (track) track.style.opacity = '0';
+
+          const dragMidY = slots[fromIdx].midY + dy;
+          let targetIdx = fromIdx;
+          if (dy > 0) {
+            for (let i = fromIdx + 1; i < slots.length; i += 1) {
+              if (dragMidY > slots[i].midY) targetIdx = i;
+            }
+          } else if (dy < 0) {
+            for (let i = fromIdx - 1; i >= 0; i -= 1) {
+              if (dragMidY < slots[i].midY) targetIdx = i;
+            }
+          }
+
+          if (targetIdx !== currentToIdx) {
+            currentToIdx = targetIdx;
+            vibrateSafe(10);
+
+            for (let i = 0; i < slots.length; i += 1) {
+              if (i === fromIdx) continue;
+              const sibSlot = slotRefs.current.get(slots[i].id);
+              if (!sibSlot) continue;
+              let shift = 0;
+              if (fromIdx < currentToIdx && i > fromIdx && i <= currentToIdx) {
+                shift = -dragStep;
+              } else if (fromIdx > currentToIdx && i >= currentToIdx && i < fromIdx) {
+                shift = dragStep;
+              }
+              sibSlot.style.transition = 'transform 0.16s cubic-bezier(0.22, 1, 0.36, 1)';
+              sibSlot.style.transform = `translate3d(0, ${shift}px, 0)`;
+            }
+          }
+        }
+      };
+
+      const onPassiveMoveBeforeActivate = (moveX: number, moveY: number) => {
+        if (Math.hypot(moveX - startX, moveY - startY) > MOVE_CANCEL_PX) {
+          cleanupAll();
+        }
+      };
+
+      const onPassiveTouchMove = (e: TouchEvent) => {
+        if (e.touches.length !== 1) {
+          cleanupAll();
+          return;
+        }
+        onPassiveMoveBeforeActivate(e.touches[0].clientX, e.touches[0].clientY);
+      };
+
+      const onPassiveMouseMove = (e: MouseEvent) => {
+        onPassiveMoveBeforeActivate(e.clientX, e.clientY);
+      };
+
+      const onActiveMove = (moveX: number, moveY: number, e: Event) => {
+        if (e.cancelable) e.preventDefault();
+        latestX = moveX;
+        latestY = moveY;
+        pendingMove = true;
+        if (!rafId) {
+          rafId = window.requestAnimationFrame(applyFrame);
+        }
+      };
+
+      const onActiveTouchMove = (e: TouchEvent) => {
+        if (e.touches.length !== 1) return;
+        onActiveMove(e.touches[0].clientX, e.touches[0].clientY, e);
+      };
+
+      const onActiveMouseMove = (e: MouseEvent) => {
+        onActiveMove(e.clientX, e.clientY, e);
+      };
+
+      const onRelease = () => {
+        const wasActivated = activated;
+        const finalAxis = axis;
+        const finalDeleteArmed = deleteArmed;
+        const finalToIdx = currentToIdx;
+        const finalDx = lastDx;
+        const finalDy = lastDy;
+
+        cleanupAll();
+
+        if (!wasActivated) return;
+
+        onCardDragActiveChange?.(false);
+
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 120);
+
+        const card = cardRefs.current.get(entryId);
+
+        if (finalAxis === 'delete' && finalDeleteArmed && card) {
+          vibrateSafe(22);
+          card.style.transition = 'transform 0.17s ease-in, opacity 0.17s ease-in';
+          card.style.transform = 'translate3d(115%, 0, 0)';
+          card.style.opacity = '0';
+          window.setTimeout(() => {
+            clearSlotStyles(allIds);
+            setDraggingEntryId(null);
+            onRemoveExercise(selectedDate, entryId);
+          }, 175);
+          return;
+        }
+
+        if (finalAxis === 'reorder' && finalToIdx !== fromIdx) {
+          clearSlotStyles(allIds);
+          setDraggingEntryId(null);
+          onReorderExercises(selectedDate, fromIdx, finalToIdx);
+          return;
+        }
+
+        // Snap smoothly back if no commit
+        if (card && (Math.abs(finalDx) > 2 || Math.abs(finalDy) > 2)) {
+          card.style.transition = 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)';
+          card.style.transform = 'translate3d(0, 0, 0)';
+          const track = trackRefs.current.get(entryId);
+          if (track) track.style.opacity = '0';
+          window.setTimeout(() => {
+            clearSlotStyles(allIds);
+            setDraggingEntryId(null);
+          }, 210);
+        } else {
+          clearSlotStyles(allIds);
+          setDraggingEntryId(null);
+        }
+      };
+
+      const timerId = window.setTimeout(() => {
+        activated = true;
+        suppressClickRef.current = true;
+
+        // Swap from passive scroll monitor to active drag tracking
+        if (isTouch) {
+          window.removeEventListener('touchmove', onPassiveTouchMove);
+          window.addEventListener('touchmove', onActiveTouchMove, { passive: false });
+        } else {
+          window.removeEventListener('mousemove', onPassiveMouseMove);
+          window.addEventListener('mousemove', onActiveMouseMove);
+        }
+
+        // Snapshot all slot geometries ONCE at drag start (zero layout thrash during move)
+        slots = allIds.map((id) => {
+          const el = slotRefs.current.get(id);
+          const rect = el ? el.getBoundingClientRect() : { top: 0, height: 74, width: 320 };
+          return {
+            id,
+            top: rect.top,
+            height: rect.height,
+            midY: rect.top + rect.height / 2,
+          };
+        });
+
+        const draggedSlotEl = slotRefs.current.get(entryId);
+        if (draggedSlotEl) {
+          cardWidth = draggedSlotEl.getBoundingClientRect().width || 320;
+          draggedSlotEl.style.zIndex = '25';
+        }
+        if (slots.length > 1) {
+          dragStep = slots[fromIdx].height + 10;
+        }
+
+        const card = cardRefs.current.get(entryId);
+        if (card) {
+          card.style.willChange = 'transform';
+          card.style.transition = 'transform 0.14s ease-out';
+          card.style.transform = 'translate3d(0, 0, 0) scale(1.02)';
+          card.classList.add('is-dragging');
+        }
+
+        vibrateSafe(25);
+        onCardDragActiveChange?.(true);
+        setDraggingEntryId(entryId);
+      }, LONG_PRESS_MS);
+
+      const cleanupAll = () => {
+        window.clearTimeout(timerId);
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        if (isTouch) {
+          window.removeEventListener('touchmove', onPassiveTouchMove);
+          window.removeEventListener('touchmove', onActiveTouchMove);
+          window.removeEventListener('touchend', onRelease);
+          window.removeEventListener('touchcancel', onRelease);
+        } else {
+          window.removeEventListener('mousemove', onPassiveMouseMove);
+          window.removeEventListener('mousemove', onActiveMouseMove);
+          window.removeEventListener('mouseup', onRelease);
+        }
+        if (activeGestureCleanupRef.current === cleanupAll) {
+          activeGestureCleanupRef.current = null;
+        }
+      };
+
+      activeGestureCleanupRef.current = cleanupAll;
+
+      if (isTouch) {
+        window.addEventListener('touchmove', onPassiveTouchMove, { passive: true });
+        window.addEventListener('touchend', onRelease, { passive: true });
+        window.addEventListener('touchcancel', onRelease, { passive: true });
+      } else {
+        window.addEventListener('mousemove', onPassiveMouseMove);
+        window.addEventListener('mouseup', onRelease);
+      }
+    },
+    [
+      sessionForDate,
+      selectedDate,
+      clearSlotStyles,
+      onRemoveExercise,
+      onReorderExercises,
+      onCardDragActiveChange,
+    ]
+  );
 
   const activeEntry = useMemo(() => {
     if (!activeEntryId || !sessionForDate) return null;
@@ -147,6 +562,18 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
 
   return (
     <div className="page-content">
+      {/* Floating drag guidance pill (fixed, zero layout shift) */}
+      {draggingEntryId && (
+        <div
+          className="lg-toast"
+          style={{ pointerEvents: 'none', fontSize: 12.5, padding: '8px 14px' }}
+          role="status"
+        >
+          <ArrowUpDown size={14} style={{ color: 'var(--pastel-sky-deep)' }} />
+          <span>Вверх/вниз: порядок · Вправо до конца: удалить</span>
+        </div>
+      )}
+
       {/* Compact 7-day interactive week strip */}
       <div className="lg-card" style={{ padding: '12px 12px 10px' }}>
         <div
@@ -282,19 +709,69 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
             </div>
           </div>
 
-          {/* Compact tappable exercise rows (open sets popup sheet on click) */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {sessionForDate.exercises.map((entry: WorkoutExerciseEntry) => {
+          {/* Compact tappable + long-press draggable/swipe-deletable exercise rows */}
+          <div className="exercise-list-wrap">
+            {sessionForDate.exercises.map((entry: WorkoutExerciseEntry, idx: number) => {
               const ex = exerciseMap.get(entry.exerciseId);
               if (!ex) return null;
               return (
-                <ExerciseCard
+                <div
                   key={entry.id}
-                  entry={entry}
-                  exercise={ex}
-                  history={getPriorHistory(entry.exerciseId)}
-                  onOpenSheet={() => setActiveEntryId(entry.id)}
-                />
+                  className="exercise-slot"
+                  ref={(el) => {
+                    if (el) slotRefs.current.set(entry.id, el);
+                    else slotRefs.current.delete(entry.id);
+                  }}
+                  onDragStart={(e) => e.preventDefault()}
+                  onTouchStart={(e) => {
+                    if (e.touches.length !== 1) return;
+                    startCardPress(
+                      entry.id,
+                      idx,
+                      e.touches[0].clientX,
+                      e.touches[0].clientY,
+                      true
+                    );
+                  }}
+                  onMouseDown={(e) => {
+                    if (e.button !== 0) return;
+                    startCardPress(entry.id, idx, e.clientX, e.clientY, false);
+                  }}
+                >
+                  <div
+                    className="exercise-delete-track"
+                    aria-hidden="true"
+                    ref={(el) => {
+                      if (el) trackRefs.current.set(entry.id, el);
+                      else trackRefs.current.delete(entry.id);
+                    }}
+                  >
+                    <Trash2 size={18} />
+                    <span
+                      ref={(el) => {
+                        if (el) trackLabelRefs.current.set(entry.id, el);
+                        else trackLabelRefs.current.delete(entry.id);
+                      }}
+                    >
+                      Свайп вправо до конца
+                    </span>
+                  </div>
+
+                  <ExerciseCard
+                    entry={entry}
+                    exercise={ex}
+                    history={getPriorHistory(entry.exerciseId)}
+                    isDragging={draggingEntryId === entry.id}
+                    cardRef={(el) => {
+                      if (el) cardRefs.current.set(entry.id, el);
+                      else cardRefs.current.delete(entry.id);
+                    }}
+                    onOpenSheet={() => {
+                      if (suppressClickRef.current) return;
+                      setActiveEntryId(entry.id);
+                    }}
+                  />
+                </div>
               );
             })}
           </div>
@@ -400,7 +877,7 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
         </div>
       )}
 
-      {/* Sets Popup Drawer (opened when tapping any exercise card) */}
+      {/* Sets Popup Drawer (Portal rendered above dock) */}
       <ExerciseSetsSheet
         entry={activeEntry}
         exercise={activeExerciseDef}
@@ -437,3 +914,8 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
     </div>
   );
 };
+
+export const WorkoutView = React.memo(
+  WorkoutViewInner,
+  (prev, next) => !prev.isActive && !next.isActive
+);

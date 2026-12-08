@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
 import {
   BarChart3,
   Calendar as CalendarIcon,
@@ -31,6 +33,7 @@ import {
   getExerciseHistory,
   getWeightAnalytics,
 } from './utils/analytics';
+import { runTopBackHandler } from './utils/backHandler';
 import { WorkoutView } from './components/WorkoutView';
 import { CalendarView } from './components/CalendarView';
 import { ReportsView } from './components/ReportsView';
@@ -39,6 +42,13 @@ import { ExercisePickerModal } from './components/ExercisePickerModal';
 import { OnboardingModal } from './components/OnboardingModal';
 
 type TabKey = 'workout' | 'calendar' | 'reports' | 'body';
+
+interface ToastState {
+  id: number;
+  message: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}
 
 const TAB_ORDER: TabKey[] = ['workout', 'calendar', 'reports', 'body'];
 
@@ -108,20 +118,62 @@ export const App: React.FC = () => {
     return loaded;
   });
   const [activeTab, setActiveTab] = useState<TabKey>('workout');
-  const [tabDirection, setTabDirection] = useState<'left' | 'right' | 'fade'>('fade');
+  const [tabDirection, setTabDirection] = useState<'left' | 'right' | 'none'>('none');
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayKey());
   const [calendarDate, setCalendarDate] = useState<string>(() => getTodayKey());
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
+
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const cardDraggingRef = useRef(false);
+  const toastTimerRef = useRef<number | null>(null);
+  const tabHistoryRef = useRef<TabKey[]>([]);
+  const activeTabRef = useRef<TabKey>(activeTab);
+  activeTabRef.current = activeTab;
+  const lastBackPressRef = useRef<number>(0);
+  const latestDataRef = useRef<AppData>(data);
+  latestDataRef.current = data;
+  const saveTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback(
+    (
+      message: string,
+      options?: { actionLabel?: string; onAction?: () => void; durationMs?: number }
+    ) => {
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      const id = Date.now();
+      setToast({
+        id,
+        message,
+        actionLabel: options?.actionLabel,
+        onAction: options?.onAction,
+      });
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast((curr) => (curr && curr.id === id ? null : curr));
+        toastTimerRef.current = null;
+      }, options?.durationMs ?? 2400);
+    },
+    []
+  );
 
   const navigateTab = useCallback(
-    (nextTab: TabKey) => {
-      if (nextTab === activeTab) return;
-      const prevIdx = TAB_ORDER.indexOf(activeTab);
+    (nextTab: TabKey, recordHistory = true) => {
+      const curr = activeTabRef.current;
+      if (nextTab === curr) return;
+      if (recordHistory) {
+        const hist = tabHistoryRef.current;
+        if (hist[hist.length - 1] !== curr) {
+          hist.push(curr);
+          if (hist.length > 10) hist.shift();
+        }
+      }
+      const prevIdx = TAB_ORDER.indexOf(curr);
       const nextIdx = TAB_ORDER.indexOf(nextTab);
       setTabDirection(nextIdx > prevIdx ? 'right' : 'left');
       setActiveTab(nextTab);
+      window.scrollTo({ top: 0, behavior: 'auto' });
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
         try {
           navigator.vibrate(10);
@@ -130,11 +182,116 @@ export const App: React.FC = () => {
         }
       }
     },
-    [activeTab]
+    []
   );
 
+  // Debounced persistence (eliminates main-thread localStorage stutter on rapid taps)
+  // with immediate flush whenever the app goes to background or closes.
+  useEffect(() => {
+    if (!data.profile.onboardingCompleted) return;
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = window.setTimeout(() => {
+      saveAppData(latestDataRef.current);
+      saveTimerRef.current = null;
+    }, 240);
+
+    return () => {
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+    };
+  }, [data]);
+
+  useEffect(() => {
+    const flushNow = () => {
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (latestDataRef.current.profile.onboardingCompleted) {
+        saveAppData(latestDataRef.current);
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+    window.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', flushNow);
+    window.addEventListener('beforeunload', flushNow);
+
+    let appStateHandle: { remove: () => Promise<void> } | null = null;
+    if (Capacitor.isNativePlatform()) {
+      CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+        if (!isActive) flushNow();
+      })
+        .then((handle) => {
+          appStateHandle = handle;
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      flushNow();
+      window.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', flushNow);
+      window.removeEventListener('beforeunload', flushNow);
+      appStateHandle?.remove().catch(() => {});
+    };
+  }, []);
+
+  // Android hardware / gesture Back button navigation
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    let backHandle: { remove: () => Promise<void> } | null = null;
+    CapacitorApp.addListener('backButton', () => {
+      // 1. Close topmost open BottomSheet or inline form first
+      if (runTopBackHandler()) {
+        return;
+      }
+
+      // 2. Step back through tab history
+      const hist = tabHistoryRef.current;
+      while (hist.length > 0) {
+        const prevTab = hist.pop()!;
+        if (prevTab !== activeTabRef.current) {
+          navigateTab(prevTab, false);
+          return;
+        }
+      }
+
+      // 3. Return to main Workout tab before ever considering exit
+      if (activeTabRef.current !== 'workout') {
+        navigateTab('workout', false);
+        return;
+      }
+
+      // 4. Double-press Back on main screen to minimize cleanly
+      const now = Date.now();
+      if (now - lastBackPressRef.current < 2000) {
+        lastBackPressRef.current = 0;
+        CapacitorApp.minimizeApp().catch(() => {});
+      } else {
+        lastBackPressRef.current = now;
+        showToast('Нажмите еще раз для выхода', { durationMs: 1900 });
+      }
+    })
+      .then((handle) => {
+        backHandle = handle;
+      })
+      .catch(() => {});
+
+    return () => {
+      backHandle?.remove().catch(() => {});
+    };
+  }, [navigateTab, showToast]);
+
   const handleTouchStart = (e: React.TouchEvent<HTMLElement>) => {
-    if (pickerOpen || e.touches.length !== 1) return;
+    if (pickerOpen || cardDraggingRef.current || e.touches.length !== 1) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('input, textarea, select, .chip-scroll, .sheet-overlay')) {
       touchStartRef.current = null;
@@ -146,10 +303,10 @@ export const App: React.FC = () => {
   const handleTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
     const start = touchStartRef.current;
     touchStartRef.current = null;
-    if (!start || e.changedTouches.length !== 1) return;
+    if (!start || cardDraggingRef.current || e.changedTouches.length !== 1) return;
     const dx = e.changedTouches[0].clientX - start.x;
     const dy = e.changedTouches[0].clientY - start.y;
-    if (Math.abs(dx) < 58 || Math.abs(dx) < Math.abs(dy) * 1.45) return;
+    if (Math.abs(dx) < 62 || Math.abs(dx) < Math.abs(dy) * 1.55) return;
 
     const currentIdx = TAB_ORDER.indexOf(activeTab);
     if (dx < 0 && currentIdx < TAB_ORDER.length - 1) {
@@ -158,19 +315,6 @@ export const App: React.FC = () => {
       navigateTab(TAB_ORDER[currentIdx - 1]);
     }
   };
-
-  useEffect(() => {
-    if (data.profile.onboardingCompleted) {
-      saveAppData(data);
-    }
-  }, [data]);
-
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => {
-      setToast((curr) => (curr === msg ? null : curr));
-    }, 2400);
-  }, []);
 
   const allExercises = useMemo<ExerciseDefinition[]>(
     () => [...data.customExercises, ...BUILTIN_EXERCISES],
@@ -225,17 +369,18 @@ export const App: React.FC = () => {
     showToast('Дневник готов');
   };
 
-  const handleStartDemo = () => {
+  const handleStartDemo = useCallback(() => {
     const demo = createDemoData(getTodayKey());
     setData(demo);
     saveAppData(demo);
     setSelectedDate(getTodayKey());
     setCalendarDate(getTodayKey());
+    tabHistoryRef.current = [];
     setActiveTab('workout');
     showToast('Загружен пример на 6 недель');
-  };
+  }, [showToast]);
 
-  const handleResetToFresh = () => {
+  const handleResetToFresh = useCallback(() => {
     const fresh: AppData = {
       ...EMPTY_APP_DATA,
       profile: {
@@ -250,8 +395,9 @@ export const App: React.FC = () => {
     window.localStorage.removeItem('forma_workout_app_v1');
     setSelectedDate(getTodayKey());
     setCalendarDate(getTodayKey());
+    tabHistoryRef.current = [];
     setActiveTab('workout');
-  };
+  }, []);
 
   const mutateSession = useCallback(
     (dateKey: string, updater: (session: WorkoutSession) => WorkoutSession | null) => {
@@ -279,140 +425,208 @@ export const App: React.FC = () => {
     []
   );
 
-  const handleAddExercises = (exerciseIds: string[]) => {
-    mutateSession(selectedDate, (session) => {
-      const newEntries: WorkoutExerciseEntry[] = exerciseIds
-        .map((exId) => {
-          const def = exerciseMap.get(exId);
-          if (!def) return null;
-          return {
-            id: uid('entry'),
-            exerciseId: exId,
-            sets: getStarterSets(def, data.workouts, selectedDate),
-          };
-        })
-        .filter((x): x is WorkoutExerciseEntry => x !== null);
+  const handleAddExercises = useCallback(
+    (exerciseIds: string[]) => {
+      mutateSession(selectedDate, (session) => {
+        const newEntries: WorkoutExerciseEntry[] = exerciseIds
+          .map((exId) => {
+            const def = exerciseMap.get(exId);
+            if (!def) return null;
+            return {
+              id: uid('entry'),
+              exerciseId: exId,
+              sets: getStarterSets(def, latestDataRef.current.workouts, selectedDate),
+            };
+          })
+          .filter((x): x is WorkoutExerciseEntry => x !== null);
 
-      return {
-        ...session,
-        exercises: [...session.exercises, ...newEntries],
-      };
-    });
-    showToast(
-      exerciseIds.length === 1
-        ? 'Упражнение добавлено'
-        : `Добавлено упражнений: ${exerciseIds.length}`
-    );
-  };
+        return {
+          ...session,
+          exercises: [...session.exercises, ...newEntries],
+        };
+      });
+      showToast(
+        exerciseIds.length === 1
+          ? 'Упражнение добавлено'
+          : `Добавлено упражнений: ${exerciseIds.length}`
+      );
+    },
+    [mutateSession, selectedDate, exerciseMap, showToast]
+  );
 
-  const handleCreateCustomExercise = (exercise: ExerciseDefinition) => {
-    setData((prev) => ({
-      ...prev,
-      customExercises: [exercise, ...prev.customExercises],
-    }));
-    showToast(`Добавлено в базу: ${exercise.name}`);
-  };
-
-  const handleUpdateWorkoutTitle = (dateKey: string, title: string) => {
-    mutateSession(dateKey, (session) => ({ ...session, title }));
-  };
-
-  const handleUpdateExerciseSets = (
-    dateKey: string,
-    entryId: string,
-    sets: WorkoutSet[]
-  ) => {
-    mutateSession(dateKey, (session) => ({
-      ...session,
-      exercises: session.exercises.map((e) =>
-        e.id === entryId ? { ...e, sets } : e
-      ),
-    }));
-  };
-
-  const handleUpdateExerciseNote = (
-    dateKey: string,
-    entryId: string,
-    note: string
-  ) => {
-    mutateSession(dateKey, (session) => ({
-      ...session,
-      exercises: session.exercises.map((e) =>
-        e.id === entryId ? { ...e, note: note || undefined } : e
-      ),
-    }));
-  };
-
-  const handleRemoveExercise = (dateKey: string, entryId: string) => {
-    mutateSession(dateKey, (session) => ({
-      ...session,
-      exercises: session.exercises.filter((e) => e.id !== entryId),
-    }));
-  };
-
-  const handleCloneWorkoutToDate = (source: WorkoutSession, targetDate: string) => {
-    mutateSession(targetDate, (session) => {
-      const clonedEntries: WorkoutExerciseEntry[] = source.exercises.map((entry) => ({
-        id: uid('entry'),
-        exerciseId: entry.exerciseId,
-        note: entry.note,
-        sets: entry.sets.map((s) => ({
-          id: uid('set'),
-          weight: s.weight,
-          reps: s.reps,
-          completed: false,
-          isWarmup: s.isWarmup,
-        })),
+  const handleCreateCustomExercise = useCallback(
+    (exercise: ExerciseDefinition) => {
+      setData((prev) => ({
+        ...prev,
+        customExercises: [exercise, ...prev.customExercises],
       }));
-      return {
-        ...session,
-        title: session.title || source.title,
-        exercises: [...session.exercises, ...clonedEntries],
-      };
-    });
-    setSelectedDate(targetDate);
-    navigateTab('workout');
-    showToast('Тренировка скопирована');
-  };
+      showToast(`Добавлено в базу: ${exercise.name}`);
+    },
+    [showToast]
+  );
 
-  const handleUpdateProfile = (patch: Partial<UserProfile>) => {
+  const handleUpdateWorkoutTitle = useCallback(
+    (dateKey: string, title: string) => {
+      mutateSession(dateKey, (session) => ({ ...session, title }));
+    },
+    [mutateSession]
+  );
+
+  const handleUpdateExerciseSets = useCallback(
+    (dateKey: string, entryId: string, sets: WorkoutSet[]) => {
+      mutateSession(dateKey, (session) => ({
+        ...session,
+        exercises: session.exercises.map((e) =>
+          e.id === entryId ? { ...e, sets } : e
+        ),
+      }));
+    },
+    [mutateSession]
+  );
+
+  const handleUpdateExerciseNote = useCallback(
+    (dateKey: string, entryId: string, note: string) => {
+      mutateSession(dateKey, (session) => ({
+        ...session,
+        exercises: session.exercises.map((e) =>
+          e.id === entryId ? { ...e, note: note || undefined } : e
+        ),
+      }));
+    },
+    [mutateSession]
+  );
+
+  const handleRemoveExercise = useCallback(
+    (dateKey: string, entryId: string) => {
+      const currSession = latestDataRef.current.workouts.find((w) => w.date === dateKey);
+      const removedIndex = currSession
+        ? currSession.exercises.findIndex((e) => e.id === entryId)
+        : -1;
+      const removedEntry =
+        currSession && removedIndex >= 0 ? currSession.exercises[removedIndex] : null;
+      const savedTitle = currSession?.title;
+
+      mutateSession(dateKey, (session) => ({
+        ...session,
+        exercises: session.exercises.filter((e) => e.id !== entryId),
+      }));
+
+      if (removedEntry) {
+        showToast('Упражнение удалено', {
+          actionLabel: 'Отменить',
+          durationMs: 4000,
+          onAction: () => {
+            mutateSession(dateKey, (session) => {
+              if (session.exercises.some((e) => e.id === removedEntry.id)) {
+                return session;
+              }
+              const next = [...session.exercises];
+              const insertAt = Math.min(Math.max(0, removedIndex), next.length);
+              next.splice(insertAt, 0, removedEntry);
+              return {
+                ...session,
+                title: session.title ?? savedTitle,
+                exercises: next,
+              };
+            });
+            setToast(null);
+          },
+        });
+      }
+    },
+    [mutateSession, showToast]
+  );
+
+  const handleReorderExercises = useCallback(
+    (dateKey: string, fromIdx: number, toIdx: number) => {
+      if (fromIdx === toIdx) return;
+      mutateSession(dateKey, (session) => {
+        if (
+          fromIdx < 0 ||
+          toIdx < 0 ||
+          fromIdx >= session.exercises.length ||
+          toIdx >= session.exercises.length
+        ) {
+          return session;
+        }
+        const next = [...session.exercises];
+        const [moved] = next.splice(fromIdx, 1);
+        next.splice(toIdx, 0, moved);
+        return { ...session, exercises: next };
+      });
+    },
+    [mutateSession]
+  );
+
+  const handleCloneWorkoutToDate = useCallback(
+    (source: WorkoutSession, targetDate: string) => {
+      mutateSession(targetDate, (session) => {
+        const clonedEntries: WorkoutExerciseEntry[] = source.exercises.map((entry) => ({
+          id: uid('entry'),
+          exerciseId: entry.exerciseId,
+          note: entry.note,
+          sets: entry.sets.map((s) => ({
+            id: uid('set'),
+            weight: s.weight,
+            reps: s.reps,
+            completed: false,
+            isWarmup: s.isWarmup,
+          })),
+        }));
+        return {
+          ...session,
+          title: session.title || source.title,
+          exercises: [...session.exercises, ...clonedEntries],
+        };
+      });
+      setSelectedDate(targetDate);
+      navigateTab('workout');
+      showToast('Тренировка скопирована');
+    },
+    [mutateSession, navigateTab, showToast]
+  );
+
+  const handleUpdateProfile = useCallback((patch: Partial<UserProfile>) => {
     setData((prev) => ({
       ...prev,
       profile: { ...prev.profile, ...patch },
     }));
-  };
+  }, []);
 
-  const handleAddWeightLog = (entry: WeightEntry) => {
+  const handleAddWeightLog = useCallback((entry: WeightEntry) => {
     setData((prev) => ({
       ...prev,
       weightLogs: [...prev.weightLogs, entry],
     }));
-  };
+  }, []);
 
-  const handleUpdateWeightLog = (entry: WeightEntry) => {
+  const handleUpdateWeightLog = useCallback((entry: WeightEntry) => {
     setData((prev) => ({
       ...prev,
       weightLogs: prev.weightLogs.map((w) => (w.id === entry.id ? entry : w)),
     }));
-  };
+  }, []);
 
-  const handleDeleteWeightLog = (id: string) => {
-    setData((prev) => ({
-      ...prev,
-      weightLogs: prev.weightLogs.filter((w) => w.id !== id),
-    }));
-    showToast('Замер удален');
-  };
+  const handleDeleteWeightLog = useCallback(
+    (id: string) => {
+      setData((prev) => ({
+        ...prev,
+        weightLogs: prev.weightLogs.filter((w) => w.id !== id),
+      }));
+      showToast('Замер удален');
+    },
+    [showToast]
+  );
 
-  const handleImportBackup = (imported: AppData) => {
+  const handleImportBackup = useCallback((imported: AppData) => {
     setData(imported);
     saveAppData(imported);
-  };
+  }, []);
 
-  const handleQuickExportAI = async () => {
+  const handleQuickExportAI = useCallback(async () => {
     try {
       const todayKey = getTodayKey();
-      const md = generateAIExportMarkdown(data, allExercises, todayKey);
+      const md = generateAIExportMarkdown(latestDataRef.current, allExercises, todayKey);
       const mode = await triggerFileDownload(
         md,
         `forma-ai-report-${todayKey}.md`,
@@ -423,7 +637,25 @@ export const App: React.FC = () => {
     } catch {
       showToast('Не удалось выгрузить файл');
     }
-  };
+  }, [allExercises, showToast]);
+
+  const handleOpenPicker = useCallback(() => setPickerOpen(true), []);
+  const handleClosePicker = useCallback(() => setPickerOpen(false), []);
+  const handleGoToBodyTab = useCallback(() => navigateTab('body'), [navigateTab]);
+  const handleOpenDateInWorkout = useCallback(
+    (dateKey: string) => {
+      setSelectedDate(dateKey);
+      navigateTab('workout');
+    },
+    [navigateTab]
+  );
+  const handleCloneWorkoutToToday = useCallback(
+    (session: WorkoutSession) => handleCloneWorkoutToDate(session, getTodayKey()),
+    [handleCloneWorkoutToDate]
+  );
+  const handleCardDragActiveChange = useCallback((dragging: boolean) => {
+    cardDraggingRef.current = dragging;
+  }, []);
 
   if (!data.profile.onboardingCompleted) {
     return (
@@ -450,8 +682,17 @@ export const App: React.FC = () => {
 
       {toast && (
         <div className="lg-toast" role="status" aria-live="polite">
-          <CheckCircle2 size={16} style={{ color: 'var(--pastel-mint-deep)' }} />
-          <span>{toast}</span>
+          <CheckCircle2 size={16} style={{ color: 'var(--pastel-mint-deep)', flexShrink: 0 }} />
+          <span>{toast.message}</span>
+          {toast.actionLabel && toast.onAction && (
+            <button
+              type="button"
+              className="lg-toast-undo"
+              onClick={toast.onAction}
+            >
+              {toast.actionLabel}
+            </button>
+          )}
         </div>
       )}
 
@@ -476,53 +717,74 @@ export const App: React.FC = () => {
         </header>
 
         <main
-          style={{ flex: 1, overflowX: 'hidden', touchAction: 'pan-y' }}
+          style={{ flex: 1 }}
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
         >
-          <div className={paneClass('workout')}>
+          <div
+            className={paneClass('workout')}
+            onAnimationEnd={(e) => {
+              if (e.target === e.currentTarget) setTabDirection('none');
+            }}
+          >
             <WorkoutView
+              isActive={activeTab === 'workout'}
               selectedDate={selectedDate}
               onSelectDate={setSelectedDate}
               workouts={data.workouts}
               allExercises={allExercises}
-              onOpenPicker={() => setPickerOpen(true)}
+              onOpenPicker={handleOpenPicker}
               onUpdateWorkoutTitle={handleUpdateWorkoutTitle}
               onUpdateExerciseSets={handleUpdateExerciseSets}
               onUpdateExerciseNote={handleUpdateExerciseNote}
               onRemoveExercise={handleRemoveExercise}
+              onReorderExercises={handleReorderExercises}
               onCloneWorkoutToDate={handleCloneWorkoutToDate}
               daysSinceLastWeighIn={weightAnalytics.daysSinceLastLog}
-              onGoToBodyTab={() => navigateTab('body')}
+              onGoToBodyTab={handleGoToBodyTab}
+              onCardDragActiveChange={handleCardDragActiveChange}
             />
           </div>
 
-          <div className={paneClass('calendar')}>
+          <div
+            className={paneClass('calendar')}
+            onAnimationEnd={(e) => {
+              if (e.target === e.currentTarget) setTabDirection('none');
+            }}
+          >
             <CalendarView
+              isActive={activeTab === 'calendar'}
               workouts={data.workouts}
               allExercises={allExercises}
               selectedDate={calendarDate}
               onSelectDate={setCalendarDate}
-              onOpenDateInWorkout={(dateKey) => {
-                setSelectedDate(dateKey);
-                navigateTab('workout');
-              }}
-              onCloneWorkoutToToday={(session) =>
-                handleCloneWorkoutToDate(session, getTodayKey())
-              }
+              onOpenDateInWorkout={handleOpenDateInWorkout}
+              onCloneWorkoutToToday={handleCloneWorkoutToToday}
             />
           </div>
 
-          <div className={paneClass('reports')}>
+          <div
+            className={paneClass('reports')}
+            onAnimationEnd={(e) => {
+              if (e.target === e.currentTarget) setTabDirection('none');
+            }}
+          >
             <ReportsView
+              isActive={activeTab === 'reports'}
               data={data}
               allExercises={allExercises}
               onNotify={showToast}
             />
           </div>
 
-          <div className={paneClass('body')}>
+          <div
+            className={paneClass('body')}
+            onAnimationEnd={(e) => {
+              if (e.target === e.currentTarget) setTabDirection('none');
+            }}
+          >
             <BodyProfileView
+              isActive={activeTab === 'body'}
               data={data}
               onUpdateProfile={handleUpdateProfile}
               onAddWeightLog={handleAddWeightLog}
@@ -542,7 +804,7 @@ export const App: React.FC = () => {
           <div
             className="lg-dock-indicator"
             style={{
-              transform: `translateX(${TAB_ORDER.indexOf(activeTab) * 100}%)`,
+              transform: `translate3d(${TAB_ORDER.indexOf(activeTab) * 100}%, 0, 0)`,
             }}
             aria-hidden="true"
           />
@@ -587,7 +849,7 @@ export const App: React.FC = () => {
 
       <ExercisePickerModal
         isOpen={pickerOpen}
-        onClose={() => setPickerOpen(false)}
+        onClose={handleClosePicker}
         allExercises={allExercises}
         workouts={data.workouts}
         activeDate={selectedDate}

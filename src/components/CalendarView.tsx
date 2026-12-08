@@ -21,6 +21,7 @@ import {
 import { formatWeight, getSessionVolume } from '../utils/analytics';
 
 interface CalendarViewProps {
+  isActive: boolean;
   workouts: WorkoutSession[];
   allExercises: ExerciseDefinition[];
   selectedDate: string;
@@ -29,7 +30,7 @@ interface CalendarViewProps {
   onCloneWorkoutToToday: (session: WorkoutSession) => void;
 }
 
-export const CalendarView: React.FC<CalendarViewProps> = ({
+const CalendarViewInner: React.FC<CalendarViewProps> = ({
   workouts,
   allExercises,
   selectedDate,
@@ -329,3 +330,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     </div>
   );
 };
+
+export const CalendarView = React.memo(
+  CalendarViewInner,
+  (prev, next) => !prev.isActive && !next.isActive
+);

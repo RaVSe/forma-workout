@@ -14,13 +14,17 @@ interface ExerciseCardProps {
   exercise: ExerciseDefinition;
   history: ExerciseHistorySummary;
   onOpenSheet: () => void;
+  cardRef?: (el: HTMLButtonElement | null) => void;
+  isDragging?: boolean;
 }
 
-export const ExerciseCard: React.FC<ExerciseCardProps> = ({
+export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
   entry,
   exercise,
   history,
   onOpenSheet,
+  cardRef,
+  isDragging = false,
 }) => {
   const meta = MUSCLE_META_MAP[exercise.muscleGroup];
 
@@ -49,9 +53,11 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
 
   return (
     <button
+      ref={cardRef}
       type="button"
-      className="lg-card exercise-compact-card"
+      className={`lg-card exercise-compact-card${isDragging ? ' is-dragging' : ''}`}
       onClick={onOpenSheet}
+      onContextMenu={(e) => e.preventDefault()}
       style={{
         width: '100%',
         textAlign: 'left',
@@ -178,4 +184,4 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
       </div>
     </button>
   );
-};
+});

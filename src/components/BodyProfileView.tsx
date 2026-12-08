@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Download,
@@ -14,10 +14,12 @@ import {
 import type { AppData, UserProfile, WeightEntry } from '../types/workout';
 import { WeightChart } from './WeightChart';
 import { formatWeight, getWeightAnalytics } from '../utils/analytics';
+import { pushBackHandler } from '../utils/backHandler';
 import { formatRussianDate, getTodayKey } from '../utils/date';
 import { parseImportedBackup, triggerFileDownload, uid } from '../utils/storage';
 
 interface BodyProfileViewProps {
+  isActive: boolean;
   data: AppData;
   onUpdateProfile: (patch: Partial<UserProfile>) => void;
   onAddWeightLog: (entry: WeightEntry) => void;
@@ -29,7 +31,8 @@ interface BodyProfileViewProps {
   onNotify: (msg: string) => void;
 }
 
-export const BodyProfileView: React.FC<BodyProfileViewProps> = ({
+const BodyProfileViewInner: React.FC<BodyProfileViewProps> = ({
+  isActive,
   data,
   onUpdateProfile,
   onAddWeightLog,
@@ -60,6 +63,21 @@ export const BodyProfileView: React.FC<BodyProfileViewProps> = ({
   const [editLogWeight, setEditLogWeight] = useState('');
   const [editLogDate, setEditLogDate] = useState('');
   const [editLogNote, setEditLogNote] = useState('');
+
+  useEffect(() => {
+    if (!isActive || (!editingProfile && !editingLogId)) return;
+    return pushBackHandler(() => {
+      if (editingLogId) {
+        setEditingLogId(null);
+        return true;
+      }
+      if (editingProfile) {
+        setEditingProfile(false);
+        return true;
+      }
+      return false;
+    });
+  }, [isActive, editingProfile, editingLogId]);
 
   const weightStats = useMemo(
     () => getWeightAnalytics(data.weightLogs, data.profile.heightCm, todayKey),
@@ -549,3 +567,8 @@ export const BodyProfileView: React.FC<BodyProfileViewProps> = ({
     </div>
   );
 };
+
+export const BodyProfileView = React.memo(
+  BodyProfileViewInner,
+  (prev, next) => !prev.isActive && !next.isActive
+);

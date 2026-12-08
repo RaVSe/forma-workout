@@ -5,10 +5,8 @@ import { StatusBar, Style } from '@capacitor/status-bar';
 import './styles/design-system.css';
 import App from './App';
 
-if (Capacitor.isNativePlatform()) {
-  StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+if (Capacitor.getPlatform() === 'ios') {
   StatusBar.setStyle({ style: Style.Light }).catch(() => {});
-  StatusBar.setBackgroundColor({ color: '#F8FAFC' }).catch(() => {});
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

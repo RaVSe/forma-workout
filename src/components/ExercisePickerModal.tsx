@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Plus,
@@ -15,8 +15,10 @@ import type {
   WorkoutSession,
 } from '../types/workout';
 import { EQUIPMENT_LABELS, EQUIPMENT_LIST, MUSCLE_GROUPS, MUSCLE_META_MAP } from '../data/muscleMeta';
+import { BottomSheet } from './BottomSheet';
 import { ExerciseIllustration } from './ExerciseIllustration';
 import { formatWeight, getExerciseHistory, getSetSummaryString } from '../utils/analytics';
+import { pushBackHandler } from '../utils/backHandler';
 import { uid } from '../utils/storage';
 
 interface ExercisePickerModalProps {
@@ -62,6 +64,14 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
   const [customName, setCustomName] = useState('');
   const [customMuscle, setCustomMuscle] = useState<MuscleGroup>('chest');
   const [customEquipment, setCustomEquipment] = useState<EquipmentType>('dumbbell');
+
+  useEffect(() => {
+    if (!isOpen || !creatingCustom) return;
+    return pushBackHandler(() => {
+      setCreatingCustom(false);
+      return true;
+    });
+  }, [isOpen, creatingCustom]);
 
   const historyMap = useMemo(() => {
     if (!isOpen) return new Map<string, ReturnType<typeof getExerciseHistory>>();
@@ -181,137 +191,160 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
     setQuery('');
   };
 
-  return (
-    <div
-      className="sheet-overlay"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Выбор упражнений"
-    >
-      <div className="sheet-panel" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-handle" />
+  const sheetHeader = (
+    <div className="sheet-header">
+      <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, letterSpacing: '-0.02em' }}>
+        Упражнения
+      </h2>
+      <button
+        type="button"
+        className="lg-btn lg-btn-icon"
+        onClick={onClose}
+        aria-label="Закрыть"
+      >
+        <X size={18} />
+      </button>
+    </div>
+  );
 
-        <div className="sheet-header">
-          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, letterSpacing: '-0.02em' }}>
-            Упражнения
-          </h2>
+  const sheetSubHeader = (
+    <div style={{ padding: '0 18px 10px', flexShrink: 0 }}>
+      <div style={{ position: 'relative', marginBottom: 10 }}>
+        <Search
+          size={17}
+          style={{
+            position: 'absolute',
+            left: 14,
+            top: '50%',
+            transform: 'translateY(-50%)',
+            color: 'var(--ink-muted)',
+            pointerEvents: 'none',
+          }}
+        />
+        <input
+          type="text"
+          className="lg-input"
+          style={{ paddingLeft: 40, paddingRight: query ? 36 : 14 }}
+          placeholder="Поиск: жим, тяга, ноги, пуловер..."
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        {query && (
           <button
             type="button"
-            className="lg-btn lg-btn-icon"
-            onClick={onClose}
-            aria-label="Закрыть"
+            onClick={() => setQuery('')}
+            aria-label="Очистить поиск"
+            style={{
+              position: 'absolute',
+              right: 10,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              width: 26,
+              height: 26,
+              borderRadius: '50%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: 'var(--ink-muted)',
+            }}
           >
-            <X size={18} />
+            <X size={15} />
           </button>
-        </div>
+        )}
+      </div>
 
-        <div style={{ padding: '0 18px 10px', flexShrink: 0 }}>
-          <div style={{ position: 'relative', marginBottom: 10 }}>
-            <Search
-              size={17}
+      <div className="chip-scroll">
+        <button
+          type="button"
+          className={`lg-chip ${muscleFilter === 'all' ? 'active' : ''}`}
+          onClick={() => setMuscleFilter('all')}
+        >
+          Все
+        </button>
+        {recentIds.length > 0 && (
+          <button
+            type="button"
+            className={`lg-chip ${muscleFilter === 'recent' ? 'active' : ''}`}
+            onClick={() => setMuscleFilter('recent')}
+          >
+            <Clock size={12} /> Недавние
+          </button>
+        )}
+        {MUSCLE_GROUPS.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            className={`lg-chip ${muscleFilter === m.id ? 'active' : ''}`}
+            onClick={() => setMuscleFilter(m.id)}
+          >
+            <span
               style={{
-                position: 'absolute',
-                left: 14,
-                top: '50%',
-                transform: 'translateY(-50%)',
-                color: 'var(--ink-muted)',
-                pointerEvents: 'none',
+                width: 7,
+                height: 7,
+                borderRadius: '50%',
+                background: m.dotColor,
               }}
             />
-            <input
-              type="text"
-              className="lg-input"
-              style={{ paddingLeft: 40, paddingRight: query ? 36 : 14 }}
-              placeholder="Поиск: жим, тяга, ноги, пуловер..."
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                aria-label="Очистить поиск"
-                style={{
-                  position: 'absolute',
-                  right: 10,
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  width: 26,
-                  height: 26,
-                  borderRadius: '50%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: 'var(--ink-muted)',
-                }}
-              >
-                <X size={15} />
-              </button>
-            )}
-          </div>
+            {m.shortLabel}
+          </button>
+        ))}
+      </div>
 
-          <div className="chip-scroll">
-            <button
-              type="button"
-              className={`lg-chip ${muscleFilter === 'all' ? 'active' : ''}`}
-              onClick={() => setMuscleFilter('all')}
-            >
-              Все
-            </button>
-            {recentIds.length > 0 && (
-              <button
-                type="button"
-                className={`lg-chip ${muscleFilter === 'recent' ? 'active' : ''}`}
-                onClick={() => setMuscleFilter('recent')}
-              >
-                <Clock size={12} /> Недавние
-              </button>
-            )}
-            {MUSCLE_GROUPS.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                className={`lg-chip ${muscleFilter === m.id ? 'active' : ''}`}
-                onClick={() => setMuscleFilter(m.id)}
-              >
-                <span
-                  style={{
-                    width: 7,
-                    height: 7,
-                    borderRadius: '50%',
-                    background: m.dotColor,
-                  }}
-                />
-                {m.shortLabel}
-              </button>
-            ))}
-          </div>
+      <div className="chip-scroll" style={{ paddingTop: 2 }}>
+        <button
+          type="button"
+          className={`lg-chip ${equipmentFilter === 'all' ? 'active' : ''}`}
+          style={{ fontSize: 11.5, padding: '4px 10px' }}
+          onClick={() => setEquipmentFilter('all')}
+        >
+          Любой снаряд
+        </button>
+        {EQUIPMENT_LIST.map((eq) => (
+          <button
+            key={eq.id}
+            type="button"
+            className={`lg-chip ${equipmentFilter === eq.id ? 'active' : ''}`}
+            style={{ fontSize: 11.5, padding: '4px 10px' }}
+            onClick={() => setEquipmentFilter(eq.id)}
+          >
+            {eq.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 
-          <div className="chip-scroll" style={{ paddingTop: 2 }}>
-            <button
-              type="button"
-              className={`lg-chip ${equipmentFilter === 'all' ? 'active' : ''}`}
-              style={{ fontSize: 11.5, padding: '4px 10px' }}
-              onClick={() => setEquipmentFilter('all')}
-            >
-              Любой снаряд
-            </button>
-            {EQUIPMENT_LIST.map((eq) => (
-              <button
-                key={eq.id}
-                type="button"
-                className={`lg-chip ${equipmentFilter === eq.id ? 'active' : ''}`}
-                style={{ fontSize: 11.5, padding: '4px 10px' }}
-                onClick={() => setEquipmentFilter(eq.id)}
-              >
-                {eq.label}
-              </button>
-            ))}
-          </div>
-        </div>
+  const sheetFooter =
+    selectedIds.length > 0 ? (
+      <div
+        style={{
+          padding: '12px 18px calc(var(--safe-bottom) + 14px)',
+          borderTop: '1px solid rgba(203, 213, 225, 0.45)',
+          background: '#ffffff',
+          flexShrink: 0,
+        }}
+      >
+        <button
+          type="button"
+          className="lg-btn lg-btn-primary lg-btn-block"
+          onClick={handleConfirmAdd}
+        >
+          <Plus size={18} />
+          Добавить ({selectedIds.length})
+        </button>
+      </div>
+    ) : null;
 
-        <div className="sheet-body">
+  return (
+    <BottomSheet
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel="Выбор упражнений"
+      zIndex={105}
+      header={sheetHeader}
+      subHeader={sheetSubHeader}
+      footer={sheetFooter}
+    >
           {creatingCustom ? (
             <form
               onSubmit={handleCreateCustom}
@@ -528,7 +561,6 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
                           : 'rgba(255, 255, 255, 0.85)',
                         border: isSelected ? 'none' : '1.5px solid rgba(148, 163, 184, 0.35)',
                         color: isSelected ? '#ffffff' : 'transparent',
-                        transition: 'all 0.16s ease',
                       }}
                     >
                       <Check size={15} strokeWidth={2.8} />
@@ -538,28 +570,6 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
               })}
             </div>
           )}
-        </div>
-
-        {selectedIds.length > 0 && (
-          <div
-            style={{
-              padding: '12px 18px calc(var(--safe-bottom) + 14px)',
-              borderTop: '1px solid rgba(203, 213, 225, 0.45)',
-              background: '#ffffff',
-              flexShrink: 0,
-            }}
-          >
-            <button
-              type="button"
-              className="lg-btn lg-btn-primary lg-btn-block"
-              onClick={handleConfirmAdd}
-            >
-              <Plus size={18} />
-              Добавить ({selectedIds.length})
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
+    </BottomSheet>
   );
 };
