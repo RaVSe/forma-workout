@@ -15,6 +15,7 @@ import type {
   UserProfile,
   WeightEntry,
   WorkoutExerciseEntry,
+  WorkoutPreset,
   WorkoutSession,
   WorkoutSet,
 } from './types/workout';
@@ -39,6 +40,7 @@ import { CalendarView } from './components/CalendarView';
 import { ReportsView } from './components/ReportsView';
 import { BodyProfileView } from './components/BodyProfileView';
 import { ExercisePickerModal } from './components/ExercisePickerModal';
+import { PresetsSheet } from './components/PresetsSheet';
 import { OnboardingModal } from './components/OnboardingModal';
 
 type TabKey = 'workout' | 'calendar' | 'reports' | 'body';
@@ -62,23 +64,42 @@ const TAB_TITLES: Record<TabKey, string> = {
 function getStarterSets(
   ex: ExerciseDefinition,
   workouts: WorkoutSession[],
-  activeDate: string
+  activeDate: string,
+  desiredCount?: number
 ): WorkoutSet[] {
   const prior = workouts.filter((w) => w.date < activeDate);
   const hist = getExerciseHistory(ex.id, prior, activeDate);
 
   if (hist.lastSets.length > 0) {
-    return hist.lastSets.map((s) => ({
+    const base: WorkoutSet[] = hist.lastSets.map((s) => ({
       id: uid('set'),
       weight: s.weight,
       reps: s.reps,
       completed: false,
       isWarmup: s.isWarmup,
     }));
+    if (!desiredCount || desiredCount === base.length) return base;
+    if (desiredCount < base.length) return base.slice(0, desiredCount);
+    const last = base[base.length - 1];
+    while (base.length < desiredCount) {
+      base.push({
+        id: uid('set'),
+        weight: last.weight,
+        reps: last.reps,
+        completed: false,
+      });
+    }
+    return base;
   }
 
   if (ex.isCardio) {
-    return [{ id: uid('set'), weight: 0, reps: 20, completed: false }];
+    const count = desiredCount ?? 1;
+    return Array.from({ length: count }, () => ({
+      id: uid('set'),
+      weight: 0,
+      reps: 20,
+      completed: false,
+    }));
   }
 
   let defaultWeight = 20;
@@ -100,7 +121,8 @@ function getStarterSets(
     defaultReps = 12;
   }
 
-  return [0, 1, 2].map(() => ({
+  const count = desiredCount ?? 3;
+  return Array.from({ length: count }, () => ({
     id: uid('set'),
     weight: defaultWeight,
     reps: defaultReps,
@@ -118,13 +140,19 @@ export const App: React.FC = () => {
     return loaded;
   });
   const [activeTab, setActiveTab] = useState<TabKey>('workout');
-  const [tabDirection, setTabDirection] = useState<'left' | 'right' | 'none'>('none');
+  const [peekTab, setPeekTab] = useState<TabKey | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayKey());
   const [calendarDate, setCalendarDate] = useState<string>(() => getTodayKey());
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [presetsOpen, setPresetsOpen] = useState(false);
+  const [presetsInitialMode, setPresetsInitialMode] = useState<'list' | 'create'>('list');
+  const [pendingOpenEntryId, setPendingOpenEntryId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
 
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const pagerViewportRef = useRef<HTMLElement | null>(null);
+  const pagerTrackRef = useRef<HTMLDivElement | null>(null);
+  const dockIndicatorRef = useRef<HTMLDivElement | null>(null);
+  const pagerCleanupRef = useRef<(() => void) | null>(null);
   const cardDraggingRef = useRef(false);
   const toastTimerRef = useRef<number | null>(null);
   const tabHistoryRef = useRef<TabKey[]>([]);
@@ -158,9 +186,24 @@ export const App: React.FC = () => {
     []
   );
 
+  const animatePagerToIndex = useCallback((idx: number) => {
+    const track = pagerTrackRef.current;
+    const ind = dockIndicatorRef.current;
+    if (track) {
+      track.style.transition = 'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)';
+      track.style.transform = `translate3d(${-idx * 100}%, 0, 0)`;
+    }
+    if (ind) {
+      ind.style.transition = 'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)';
+      ind.style.transform = `translate3d(${idx * 100}%, 0, 0)`;
+    }
+  }, []);
+
   const navigateTab = useCallback(
     (nextTab: TabKey, recordHistory = true) => {
       const curr = activeTabRef.current;
+      const nextIdx = TAB_ORDER.indexOf(nextTab);
+      animatePagerToIndex(nextIdx);
       if (nextTab === curr) return;
       if (recordHistory) {
         const hist = tabHistoryRef.current;
@@ -169,11 +212,7 @@ export const App: React.FC = () => {
           if (hist.length > 10) hist.shift();
         }
       }
-      const prevIdx = TAB_ORDER.indexOf(curr);
-      const nextIdx = TAB_ORDER.indexOf(nextTab);
-      setTabDirection(nextIdx > prevIdx ? 'right' : 'left');
       setActiveTab(nextTab);
-      window.scrollTo({ top: 0, behavior: 'auto' });
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
         try {
           navigator.vibrate(10);
@@ -182,11 +221,154 @@ export const App: React.FC = () => {
         }
       }
     },
-    []
+    [animatePagerToIndex]
   );
 
-  // Debounced persistence (eliminates main-thread localStorage stutter on rapid taps)
-  // with immediate flush whenever the app goes to background or closes.
+  // Sync pager track position whenever onboarding finishes or activeTab changes
+  useEffect(() => {
+    if (!data.profile.onboardingCompleted) return;
+    const idx = TAB_ORDER.indexOf(activeTab);
+    animatePagerToIndex(idx);
+  }, [activeTab, data.profile.onboardingCompleted, animatePagerToIndex]);
+
+  // Clean up any in-flight swipe listeners on unmount
+  useEffect(() => {
+    return () => {
+      pagerCleanupRef.current?.();
+      pagerCleanupRef.current = null;
+    };
+  }, []);
+
+  // 1:1 Interactive 90Hz finger-following horizontal swipe between tabs
+  const handlePagerTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    if (pickerOpen || presetsOpen || cardDraggingRef.current || e.touches.length !== 1) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input, textarea, select, .chip-scroll, .sheet-overlay')) {
+      return;
+    }
+
+    const viewport = pagerViewportRef.current;
+    const track = pagerTrackRef.current;
+    const ind = dockIndicatorRef.current;
+    if (!viewport || !track) return;
+
+    const startX = e.touches[0].clientX;
+    const startY = e.touches[0].clientY;
+    const startIdx = TAB_ORDER.indexOf(activeTabRef.current);
+    const width = viewport.clientWidth || window.innerWidth || 390;
+
+    let mode: 'undecided' | 'horizontal' | 'vertical' = 'undecided';
+    let lastX = startX;
+    let lastTime = performance.now();
+    let velocityX = 0;
+    let currentDx = 0;
+    let peekSet: TabKey | null = null;
+
+    const cleanup = () => {
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('touchcancel', onTouchEnd);
+      if (pagerCleanupRef.current === cleanup) {
+        pagerCleanupRef.current = null;
+      }
+    };
+
+    const onTouchMove = (ev: TouchEvent) => {
+      if (ev.touches.length !== 1 || cardDraggingRef.current) {
+        cleanup();
+        return;
+      }
+      const mx = ev.touches[0].clientX;
+      const my = ev.touches[0].clientY;
+      const dx = mx - startX;
+      const dy = my - startY;
+
+      if (mode === 'undecided') {
+        if (Math.abs(dx) < 9 && Math.abs(dy) < 9) return;
+        if (Math.abs(dx) > Math.abs(dy) * 1.25) {
+          mode = 'horizontal';
+          track.style.willChange = 'transform';
+        } else {
+          mode = 'vertical';
+          cleanup();
+          return;
+        }
+      }
+
+      if (mode === 'horizontal') {
+        if (ev.cancelable) ev.preventDefault();
+        const now = performance.now();
+        const dt = Math.max(1, now - lastTime);
+        velocityX = (mx - lastX) / dt;
+        lastX = mx;
+        lastTime = now;
+        currentDx = dx;
+
+        // Pre-render the neighbor tab once as it slides into view
+        const neighborIdx = dx < 0 ? startIdx + 1 : startIdx - 1;
+        if (neighborIdx >= 0 && neighborIdx < TAB_ORDER.length) {
+          const nextPeek = TAB_ORDER[neighborIdx];
+          if (peekSet !== nextPeek) {
+            peekSet = nextPeek;
+            setPeekTab(nextPeek);
+          }
+        }
+
+        // Rubber-band resistance at first & last tabs
+        let effectiveDx = dx;
+        if ((startIdx === 0 && dx > 0) || (startIdx === TAB_ORDER.length - 1 && dx < 0)) {
+          effectiveDx = dx * 0.24;
+        }
+
+        const baseOffsetPx = -startIdx * width;
+        track.style.transition = 'none';
+        track.style.transform = `translate3d(${baseOffsetPx + effectiveDx}px, 0, 0)`;
+
+        if (ind) {
+          const progress = Math.max(
+            0,
+            Math.min(TAB_ORDER.length - 1, startIdx - effectiveDx / width)
+          );
+          ind.style.transition = 'none';
+          ind.style.transform = `translate3d(${progress * 100}%, 0, 0)`;
+        }
+      }
+    };
+
+    const onTouchEnd = () => {
+      cleanup();
+      if (mode !== 'horizontal') return;
+
+      let targetIdx = startIdx;
+      const distThreshold = width * 0.22;
+      if (currentDx < -distThreshold || (currentDx < -26 && velocityX < -0.35)) {
+        targetIdx = Math.min(TAB_ORDER.length - 1, startIdx + 1);
+      } else if (currentDx > distThreshold || (currentDx > 26 && velocityX > 0.35)) {
+        targetIdx = Math.max(0, startIdx - 1);
+      }
+
+      animatePagerToIndex(targetIdx);
+
+      if (targetIdx !== startIdx) {
+        navigateTab(TAB_ORDER[targetIdx]);
+      }
+
+      window.setTimeout(() => {
+        if (pagerTrackRef.current) {
+          pagerTrackRef.current.style.willChange = '';
+        }
+        setPeekTab(null);
+      }, 280);
+    };
+
+    pagerCleanupRef.current?.();
+    pagerCleanupRef.current = cleanup;
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', onTouchEnd, { passive: true });
+  };
+
+  // Debounced persistence with immediate flush on background/close
   useEffect(() => {
     if (!data.profile.onboardingCompleted) return;
     if (saveTimerRef.current) {
@@ -249,12 +431,10 @@ export const App: React.FC = () => {
 
     let backHandle: { remove: () => Promise<void> } | null = null;
     CapacitorApp.addListener('backButton', () => {
-      // 1. Close topmost open BottomSheet or inline form first
       if (runTopBackHandler()) {
         return;
       }
 
-      // 2. Step back through tab history
       const hist = tabHistoryRef.current;
       while (hist.length > 0) {
         const prevTab = hist.pop()!;
@@ -264,13 +444,11 @@ export const App: React.FC = () => {
         }
       }
 
-      // 3. Return to main Workout tab before ever considering exit
       if (activeTabRef.current !== 'workout') {
         navigateTab('workout', false);
         return;
       }
 
-      // 4. Double-press Back on main screen to minimize cleanly
       const now = Date.now();
       if (now - lastBackPressRef.current < 2000) {
         lastBackPressRef.current = 0;
@@ -289,32 +467,6 @@ export const App: React.FC = () => {
       backHandle?.remove().catch(() => {});
     };
   }, [navigateTab, showToast]);
-
-  const handleTouchStart = (e: React.TouchEvent<HTMLElement>) => {
-    if (pickerOpen || cardDraggingRef.current || e.touches.length !== 1) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest('input, textarea, select, .chip-scroll, .sheet-overlay')) {
-      touchStartRef.current = null;
-      return;
-    }
-    touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-  };
-
-  const handleTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
-    const start = touchStartRef.current;
-    touchStartRef.current = null;
-    if (!start || cardDraggingRef.current || e.changedTouches.length !== 1) return;
-    const dx = e.changedTouches[0].clientX - start.x;
-    const dy = e.changedTouches[0].clientY - start.y;
-    if (Math.abs(dx) < 62 || Math.abs(dx) < Math.abs(dy) * 1.55) return;
-
-    const currentIdx = TAB_ORDER.indexOf(activeTab);
-    if (dx < 0 && currentIdx < TAB_ORDER.length - 1) {
-      navigateTab(TAB_ORDER[currentIdx + 1]);
-    } else if (dx > 0 && currentIdx > 0) {
-      navigateTab(TAB_ORDER[currentIdx - 1]);
-    }
-  };
 
   const allExercises = useMemo<ExerciseDefinition[]>(
     () => [...data.customExercises, ...BUILTIN_EXERCISES],
@@ -363,6 +515,7 @@ export const App: React.FC = () => {
       workouts: [],
       weightLogs: initialWeightLogs,
       customExercises: [],
+      presets: [],
     };
     setData(fresh);
     saveAppData(fresh);
@@ -377,7 +530,7 @@ export const App: React.FC = () => {
     setCalendarDate(getTodayKey());
     tabHistoryRef.current = [];
     setActiveTab('workout');
-    showToast('Загружен пример на 6 недель');
+    showToast('Пример на 6 недель загружен');
   }, [showToast]);
 
   const handleResetToFresh = useCallback(() => {
@@ -463,6 +616,73 @@ export const App: React.FC = () => {
       showToast(`Добавлено в базу: ${exercise.name}`);
     },
     [showToast]
+  );
+
+  const handleSavePreset = useCallback(
+    (preset: WorkoutPreset) => {
+      setData((prev) => {
+        const exists = prev.presets.some((p) => p.id === preset.id);
+        return {
+          ...prev,
+          presets: exists
+            ? prev.presets.map((p) => (p.id === preset.id ? preset : p))
+            : [preset, ...prev.presets],
+        };
+      });
+      showToast(`Пресет «${preset.name}» сохранен`);
+    },
+    [showToast]
+  );
+
+  const handleDeletePreset = useCallback(
+    (presetId: string) => {
+      setData((prev) => ({
+        ...prev,
+        presets: prev.presets.filter((p) => p.id !== presetId),
+      }));
+      showToast('Пресет удален');
+    },
+    [showToast]
+  );
+
+  const handleApplyPresetToDate = useCallback(
+    (preset: WorkoutPreset, targetDate: string) => {
+      mutateSession(targetDate, (session) => {
+        const newEntries: WorkoutExerciseEntry[] = [];
+        for (const item of preset.exercises) {
+          const def = exerciseMap.get(item.exerciseId);
+          if (!def) continue;
+          newEntries.push({
+            id: uid('entry'),
+            exerciseId: item.exerciseId,
+            note: item.note,
+            sets: getStarterSets(
+              def,
+              latestDataRef.current.workouts,
+              targetDate,
+              item.defaultSetsCount
+            ),
+          });
+        }
+
+        return {
+          ...session,
+          title: session.title || preset.name,
+          exercises: [...session.exercises, ...newEntries],
+        };
+      });
+      setSelectedDate(targetDate);
+      navigateTab('workout');
+      showToast(`Загружен пресет «${preset.name}»`);
+    },
+    [mutateSession, exerciseMap, navigateTab, showToast]
+  );
+
+  const handleApplyPresetToSelected = useCallback(
+    (preset: WorkoutPreset) => {
+      handleApplyPresetToDate(preset, selectedDate);
+    },
+    [handleApplyPresetToDate, selectedDate]
   );
 
   const handleUpdateWorkoutTitle = useCallback(
@@ -641,6 +861,11 @@ export const App: React.FC = () => {
 
   const handleOpenPicker = useCallback(() => setPickerOpen(true), []);
   const handleClosePicker = useCallback(() => setPickerOpen(false), []);
+  const handleOpenPresets = useCallback((mode: 'list' | 'create' = 'list') => {
+    setPresetsInitialMode(mode);
+    setPresetsOpen(true);
+  }, []);
+  const handleClosePresets = useCallback(() => setPresetsOpen(false), []);
   const handleGoToBodyTab = useCallback(() => navigateTab('body'), [navigateTab]);
   const handleOpenDateInWorkout = useCallback(
     (dateKey: string) => {
@@ -649,6 +874,15 @@ export const App: React.FC = () => {
     },
     [navigateTab]
   );
+  const handleOpenExerciseInWorkout = useCallback(
+    (dateKey: string, entryId: string) => {
+      setSelectedDate(dateKey);
+      setPendingOpenEntryId(entryId);
+      navigateTab('workout');
+    },
+    [navigateTab]
+  );
+  const handleConsumedPendingEntry = useCallback(() => setPendingOpenEntryId(null), []);
   const handleCloneWorkoutToToday = useCallback(
     (session: WorkoutSession) => handleCloneWorkoutToDate(session, getTodayKey()),
     [handleCloneWorkoutToDate]
@@ -668,13 +902,6 @@ export const App: React.FC = () => {
       </>
     );
   }
-
-  const paneClass = (tab: TabKey) => {
-    if (activeTab !== tab) return 'tab-pane';
-    if (tabDirection === 'right') return 'tab-pane active dir-right';
-    if (tabDirection === 'left') return 'tab-pane active dir-left';
-    return 'tab-pane active';
-  };
 
   return (
     <>
@@ -717,84 +944,74 @@ export const App: React.FC = () => {
         </header>
 
         <main
-          style={{ flex: 1 }}
-          onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
+          ref={pagerViewportRef}
+          className="pager-viewport"
+          onTouchStart={handlePagerTouchStart}
         >
-          <div
-            className={paneClass('workout')}
-            onAnimationEnd={(e) => {
-              if (e.target === e.currentTarget) setTabDirection('none');
-            }}
-          >
-            <WorkoutView
-              isActive={activeTab === 'workout'}
-              selectedDate={selectedDate}
-              onSelectDate={setSelectedDate}
-              workouts={data.workouts}
-              allExercises={allExercises}
-              onOpenPicker={handleOpenPicker}
-              onUpdateWorkoutTitle={handleUpdateWorkoutTitle}
-              onUpdateExerciseSets={handleUpdateExerciseSets}
-              onUpdateExerciseNote={handleUpdateExerciseNote}
-              onRemoveExercise={handleRemoveExercise}
-              onReorderExercises={handleReorderExercises}
-              onCloneWorkoutToDate={handleCloneWorkoutToDate}
-              daysSinceLastWeighIn={weightAnalytics.daysSinceLastLog}
-              onGoToBodyTab={handleGoToBodyTab}
-              onCardDragActiveChange={handleCardDragActiveChange}
-            />
-          </div>
+          <div ref={pagerTrackRef} className="pager-track">
+            <section className="pager-slide" aria-label="Тренировка">
+              <WorkoutView
+                isActive={activeTab === 'workout' || peekTab === 'workout'}
+                selectedDate={selectedDate}
+                onSelectDate={setSelectedDate}
+                workouts={data.workouts}
+                allExercises={allExercises}
+                presets={data.presets}
+                onOpenPicker={handleOpenPicker}
+                onOpenPresets={handleOpenPresets}
+                onApplyPreset={handleApplyPresetToSelected}
+                onUpdateWorkoutTitle={handleUpdateWorkoutTitle}
+                onUpdateExerciseSets={handleUpdateExerciseSets}
+                onUpdateExerciseNote={handleUpdateExerciseNote}
+                onRemoveExercise={handleRemoveExercise}
+                onReorderExercises={handleReorderExercises}
+                onCloneWorkoutToDate={handleCloneWorkoutToDate}
+                daysSinceLastWeighIn={weightAnalytics.daysSinceLastLog}
+                onGoToBodyTab={handleGoToBodyTab}
+                onCardDragActiveChange={handleCardDragActiveChange}
+                pendingOpenEntryId={pendingOpenEntryId}
+                onConsumedPendingEntry={handleConsumedPendingEntry}
+              />
+            </section>
 
-          <div
-            className={paneClass('calendar')}
-            onAnimationEnd={(e) => {
-              if (e.target === e.currentTarget) setTabDirection('none');
-            }}
-          >
-            <CalendarView
-              isActive={activeTab === 'calendar'}
-              workouts={data.workouts}
-              allExercises={allExercises}
-              selectedDate={calendarDate}
-              onSelectDate={setCalendarDate}
-              onOpenDateInWorkout={handleOpenDateInWorkout}
-              onCloneWorkoutToToday={handleCloneWorkoutToToday}
-            />
-          </div>
+            <section className="pager-slide pager-slide-fixed" aria-label="Календарь">
+              <CalendarView
+                isActive={activeTab === 'calendar' || peekTab === 'calendar'}
+                workouts={data.workouts}
+                allExercises={allExercises}
+                presets={data.presets}
+                selectedDate={calendarDate}
+                onSelectDate={setCalendarDate}
+                onOpenDateInWorkout={handleOpenDateInWorkout}
+                onOpenExerciseInWorkout={handleOpenExerciseInWorkout}
+                onCloneWorkoutToToday={handleCloneWorkoutToToday}
+                onApplyPresetToDate={handleApplyPresetToDate}
+              />
+            </section>
 
-          <div
-            className={paneClass('reports')}
-            onAnimationEnd={(e) => {
-              if (e.target === e.currentTarget) setTabDirection('none');
-            }}
-          >
-            <ReportsView
-              isActive={activeTab === 'reports'}
-              data={data}
-              allExercises={allExercises}
-              onNotify={showToast}
-            />
-          </div>
+            <section className="pager-slide" aria-label="Отчет">
+              <ReportsView
+                isActive={activeTab === 'reports' || peekTab === 'reports'}
+                data={data}
+                allExercises={allExercises}
+                onNotify={showToast}
+              />
+            </section>
 
-          <div
-            className={paneClass('body')}
-            onAnimationEnd={(e) => {
-              if (e.target === e.currentTarget) setTabDirection('none');
-            }}
-          >
-            <BodyProfileView
-              isActive={activeTab === 'body'}
-              data={data}
-              onUpdateProfile={handleUpdateProfile}
-              onAddWeightLog={handleAddWeightLog}
-              onUpdateWeightLog={handleUpdateWeightLog}
-              onDeleteWeightLog={handleDeleteWeightLog}
-              onImportBackup={handleImportBackup}
-              onResetToFresh={handleResetToFresh}
-              onLoadDemo={handleStartDemo}
-              onNotify={showToast}
-            />
+            <section className="pager-slide" aria-label="Тело">
+              <BodyProfileView
+                isActive={activeTab === 'body' || peekTab === 'body'}
+                data={data}
+                onUpdateProfile={handleUpdateProfile}
+                onAddWeightLog={handleAddWeightLog}
+                onUpdateWeightLog={handleUpdateWeightLog}
+                onDeleteWeightLog={handleDeleteWeightLog}
+                onImportBackup={handleImportBackup}
+                onResetToFresh={handleResetToFresh}
+                onLoadDemo={handleStartDemo}
+                onNotify={showToast}
+              />
+            </section>
           </div>
         </main>
       </div>
@@ -802,6 +1019,7 @@ export const App: React.FC = () => {
       <nav className="lg-dock-wrap" aria-label="Основная навигация">
         <div className="lg-dock">
           <div
+            ref={dockIndicatorRef}
             className="lg-dock-indicator"
             style={{
               transform: `translate3d(${TAB_ORDER.indexOf(activeTab) * 100}%, 0, 0)`,
@@ -856,6 +1074,21 @@ export const App: React.FC = () => {
         alreadyAddedIds={activeSession?.exercises.map((e) => e.exerciseId) ?? []}
         onAddExercises={handleAddExercises}
         onCreateCustomExercise={handleCreateCustomExercise}
+      />
+
+      <PresetsSheet
+        isOpen={presetsOpen}
+        onClose={handleClosePresets}
+        presets={data.presets}
+        allExercises={allExercises}
+        workouts={data.workouts}
+        activeDate={selectedDate}
+        currentSession={activeSession}
+        onApplyPreset={handleApplyPresetToSelected}
+        onSavePreset={handleSavePreset}
+        onDeletePreset={handleDeletePreset}
+        onCreateCustomExercise={handleCreateCustomExercise}
+        initialMode={presetsInitialMode}
       />
     </>
   );

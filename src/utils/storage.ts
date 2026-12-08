@@ -17,6 +17,7 @@ export const EMPTY_APP_DATA: AppData = {
   workouts: [],
   weightLogs: [],
   customExercises: [],
+  presets: [],
 };
 
 const LEGACY_EXERCISE_ID_MAP: Record<string, string> = {
@@ -45,6 +46,20 @@ export function loadAppData(): AppData | null {
         : [],
     }));
 
+    const rawPresets = Array.isArray(parsed.presets) ? parsed.presets : [];
+    const migratedPresets = rawPresets.map((p) => ({
+      ...p,
+      exercises: Array.isArray(p.exercises)
+        ? p.exercises
+            .filter((e) => !REMOVED_EXERCISE_IDS.has(e.exerciseId))
+            .map((e) => ({
+              ...e,
+              exerciseId: LEGACY_EXERCISE_ID_MAP[e.exerciseId] ?? e.exerciseId,
+              defaultSetsCount: Math.max(1, Math.min(12, e.defaultSetsCount || 3)),
+            }))
+        : [],
+    }));
+
     return {
       version: parsed.version ?? 1,
       profile: {
@@ -57,6 +72,7 @@ export function loadAppData(): AppData | null {
       workouts: migratedWorkouts,
       weightLogs: Array.isArray(parsed.weightLogs) ? parsed.weightLogs : [],
       customExercises: Array.isArray(parsed.customExercises) ? parsed.customExercises : [],
+      presets: migratedPresets,
     };
   } catch {
     return null;
@@ -88,6 +104,7 @@ export function parseImportedBackup(jsonString: string): AppData | null {
       workouts: parsed.workouts,
       weightLogs: parsed.weightLogs,
       customExercises: Array.isArray(parsed.customExercises) ? parsed.customExercises : [],
+      presets: Array.isArray(parsed.presets) ? parsed.presets : [],
     };
   } catch {
     return null;

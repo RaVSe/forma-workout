@@ -15,10 +15,10 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   </React.StrictMode>
 );
 
-// Register offline Service Worker for web PWA (native APK already bundles assets locally)
+// Register offline Service Worker for web PWA (native APK/IPA already bundles assets locally)
 if (!Capacitor.isNativePlatform() && 'serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
+    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {
       // Ignore registration failure in restricted environments
     });
   });

@@ -234,5 +234,45 @@ export function createDemoData(todayKey = getTodayKey()): AppData {
       },
     ],
     customExercises: [],
+    presets: [
+      {
+        id: 'preset_chest_back',
+        name: 'Грудь и спина',
+        createdAt: iso(-30),
+        updatedAt: iso(-10),
+        exercises: [
+          { id: 'pe1', exerciseId: 'chest_barbell_bench', defaultSetsCount: 3 },
+          { id: 'pe2', exerciseId: 'back_lat_pulldown_wide', defaultSetsCount: 3 },
+          { id: 'pe3', exerciseId: 'chest_wide_hammer_press', defaultSetsCount: 3 },
+          { id: 'pe4', exerciseId: 'back_straight_arm_pulldown', defaultSetsCount: 3 },
+          { id: 'pe5', exerciseId: 'core_seated_cable_crunch', defaultSetsCount: 3 },
+        ],
+      },
+      {
+        id: 'preset_legs',
+        name: 'День ног',
+        createdAt: iso(-25),
+        updatedAt: iso(-6),
+        exercises: [
+          { id: 'pe6', exerciseId: 'legs_leg_press_low', defaultSetsCount: 3 },
+          { id: 'pe7', exerciseId: 'legs_leg_press_high', defaultSetsCount: 3 },
+          { id: 'pe8', exerciseId: 'legs_lying_leg_curl', defaultSetsCount: 3 },
+          { id: 'pe9', exerciseId: 'calves_standing_raise', defaultSetsCount: 3 },
+        ],
+      },
+      {
+        id: 'preset_back_arms',
+        name: 'Спина и руки',
+        createdAt: iso(-20),
+        updatedAt: iso(-4),
+        exercises: [
+          { id: 'pe10', exerciseId: 'back_seated_cable_row', defaultSetsCount: 3 },
+          { id: 'pe11', exerciseId: 'back_seated_cable_row_wide', defaultSetsCount: 3 },
+          { id: 'pe12', exerciseId: 'back_hyperextension', defaultSetsCount: 3 },
+          { id: 'pe13', exerciseId: 'biceps_machine_curl', defaultSetsCount: 3 },
+          { id: 'pe14', exerciseId: 'triceps_rope_pushdown', defaultSetsCount: 3 },
+        ],
+      },
+    ],
   };
 }

@@ -11,6 +11,15 @@ interface ExerciseIllustrationProps {
   className?: string;
 }
 
+function resolvePublicAsset(path?: string): string | undefined {
+  if (!path) return undefined;
+  if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('data:')) {
+    return path;
+  }
+  const clean = path.replace(/^\/+/, '');
+  return `${import.meta.env.BASE_URL}${clean}`;
+}
+
 export const ExerciseIllustration: React.FC<ExerciseIllustrationProps> = React.memo(({
   illustration,
   muscleGroup,
@@ -20,10 +29,11 @@ export const ExerciseIllustration: React.FC<ExerciseIllustrationProps> = React.m
 }) => {
   const meta = MUSCLE_META_MAP[muscleGroup] ?? MUSCLE_META_MAP.chest;
   const imgSet = EXERCISE_IMAGES[illustration];
-  const src =
+  const rawSrc =
     pose === 'start'
       ? imgSet?.start ?? imgSet?.main ?? imgSet?.peak
       : imgSet?.peak ?? imgSet?.main ?? imgSet?.start;
+  const src = resolvePublicAsset(rawSrc);
 
   return (
     <div

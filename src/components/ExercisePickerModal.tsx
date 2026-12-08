@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  Clock,
   Plus,
+  RotateCcw,
   Search,
   Sparkles,
   Trophy,
   X,
-  Clock,
 } from 'lucide-react';
 import type {
   EquipmentType,
@@ -30,6 +31,9 @@ interface ExercisePickerModalProps {
   alreadyAddedIds: string[];
   onAddExercises: (exerciseIds: string[]) => void;
   onCreateCustomExercise: (exercise: ExerciseDefinition) => void;
+  title?: string;
+  confirmLabel?: string;
+  zIndex?: number;
 }
 
 const DEFAULT_ILLUSTRATION_BY_MUSCLE: Record<MuscleGroup, string> = {
@@ -54,6 +58,9 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
   alreadyAddedIds,
   onAddExercises,
   onCreateCustomExercise,
+  title = 'Упражнения',
+  confirmLabel = 'Добавить',
+  zIndex = 105,
 }) => {
   const [query, setQuery] = useState('');
   const [muscleFilter, setMuscleFilter] = useState<MuscleGroup | 'all' | 'recent'>('all');
@@ -193,9 +200,19 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
 
   const sheetHeader = (
     <div className="sheet-header">
-      <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, letterSpacing: '-0.02em' }}>
-        Упражнения
-      </h2>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, letterSpacing: '-0.02em' }}>
+          {title}
+        </h2>
+        {selectedIds.length > 0 && (
+          <span
+            className="lg-badge tabular"
+            style={{ background: 'var(--pastel-sky)', color: 'var(--pastel-sky-deep)' }}
+          >
+            Выбрано: {selectedIds.length}
+          </span>
+        )}
+      </div>
       <button
         type="button"
         className="lg-btn lg-btn-icon"
@@ -318,19 +335,32 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
     selectedIds.length > 0 ? (
       <div
         style={{
-          padding: '12px 18px calc(var(--safe-bottom) + 14px)',
+          padding: '12px 16px calc(var(--safe-bottom) + 14px)',
           borderTop: '1px solid rgba(203, 213, 225, 0.45)',
           background: '#ffffff',
           flexShrink: 0,
+          display: 'flex',
+          gap: 8,
         }}
       >
         <button
           type="button"
-          className="lg-btn lg-btn-primary lg-btn-block"
+          className="lg-btn lg-btn-danger"
+          style={{ padding: '0 15px', fontSize: 13.5 }}
+          onClick={() => setSelectedIds([])}
+          aria-label="Сбросить выбранные упражнения"
+        >
+          <RotateCcw size={15} />
+          Сбросить
+        </button>
+        <button
+          type="button"
+          className="lg-btn lg-btn-primary"
+          style={{ flex: 1 }}
           onClick={handleConfirmAdd}
         >
           <Plus size={18} />
-          Добавить ({selectedIds.length})
+          {confirmLabel} ({selectedIds.length})
         </button>
       </div>
     ) : null;
@@ -339,8 +369,8 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
     <BottomSheet
       isOpen={isOpen}
       onClose={onClose}
-      ariaLabel="Выбор упражнений"
-      zIndex={105}
+      ariaLabel={title}
+      zIndex={zIndex}
       header={sheetHeader}
       subHeader={sheetSubHeader}
       footer={sheetFooter}

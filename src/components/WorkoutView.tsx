@@ -4,6 +4,8 @@ import {
   Calendar,
   Copy,
   Dumbbell,
+  Layers,
+  Play,
   Plus,
   RotateCcw,
   Scale,
@@ -13,6 +15,7 @@ import type {
   ExerciseDefinition,
   ExerciseHistorySummary,
   WorkoutExerciseEntry,
+  WorkoutPreset,
   WorkoutSession,
   WorkoutSet,
 } from '../types/workout';
@@ -36,7 +39,10 @@ interface WorkoutViewProps {
   onSelectDate: (dateKey: string) => void;
   workouts: WorkoutSession[];
   allExercises: ExerciseDefinition[];
+  presets: WorkoutPreset[];
   onOpenPicker: () => void;
+  onOpenPresets: (mode?: 'list' | 'create') => void;
+  onApplyPreset: (preset: WorkoutPreset) => void;
   onUpdateWorkoutTitle: (dateKey: string, title: string) => void;
   onUpdateExerciseSets: (dateKey: string, entryId: string, sets: WorkoutSet[]) => void;
   onUpdateExerciseNote: (dateKey: string, entryId: string, note: string) => void;
@@ -46,6 +52,8 @@ interface WorkoutViewProps {
   daysSinceLastWeighIn: number | null;
   onGoToBodyTab: () => void;
   onCardDragActiveChange?: (dragging: boolean) => void;
+  pendingOpenEntryId?: string | null;
+  onConsumedPendingEntry?: () => void;
 }
 
 const LONG_PRESS_MS = 250;
@@ -73,7 +81,10 @@ const WorkoutViewInner: React.FC<WorkoutViewProps> = ({
   onSelectDate,
   workouts,
   allExercises,
+  presets,
   onOpenPicker,
+  onOpenPresets,
+  onApplyPreset,
   onUpdateWorkoutTitle,
   onUpdateExerciseSets,
   onUpdateExerciseNote,
@@ -83,11 +94,20 @@ const WorkoutViewInner: React.FC<WorkoutViewProps> = ({
   daysSinceLastWeighIn,
   onGoToBodyTab,
   onCardDragActiveChange,
+  pendingOpenEntryId,
+  onConsumedPendingEntry,
 }) => {
   const todayKey = getTodayKey();
   const [activeEntryId, setActiveEntryId] = useState<string | null>(null);
   const [statsExercise, setStatsExercise] = useState<ExerciseDefinition | null>(null);
   const [draggingEntryId, setDraggingEntryId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (pendingOpenEntryId) {
+      setActiveEntryId(pendingOpenEntryId);
+      onConsumedPendingEntry?.();
+    }
+  }, [pendingOpenEntryId, onConsumedPendingEntry]);
 
   const slotRefs = useRef(new Map<string, HTMLDivElement>());
   const cardRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -776,14 +796,25 @@ const WorkoutViewInner: React.FC<WorkoutViewProps> = ({
             })}
           </div>
 
-          <button
-            type="button"
-            className="lg-btn lg-btn-primary lg-btn-block"
-            onClick={onOpenPicker}
-            style={{ height: 50, fontSize: 15 }}
-          >
-            <Plus size={19} /> Добавить упражнение
-          </button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              className="lg-btn lg-btn-primary"
+              onClick={onOpenPicker}
+              style={{ flex: 1, height: 50, fontSize: 14.5 }}
+            >
+              <Plus size={18} /> Упражнение
+            </button>
+            <button
+              type="button"
+              className="lg-btn"
+              onClick={() => onOpenPresets('list')}
+              style={{ height: 50, padding: '0 16px', fontSize: 14 }}
+            >
+              <Layers size={16} style={{ color: 'var(--pastel-lavender-deep)' }} />
+              Пресеты
+            </button>
+          </div>
         </>
       ) : (
         <div className="lg-card">
@@ -798,15 +829,107 @@ const WorkoutViewInner: React.FC<WorkoutViewProps> = ({
                   : `Нет записей за ${formatRussianDate(selectedDate)}`}
               </h3>
             </div>
-            <button
-              type="button"
-              className="lg-btn lg-btn-primary lg-btn-block"
-              style={{ marginTop: 6, height: 50, fontSize: 15 }}
-              onClick={onOpenPicker}
-            >
-              <Plus size={19} /> Выбрать упражнения
-            </button>
+            <div style={{ display: 'flex', gap: 8, width: '100%', marginTop: 6 }}>
+              <button
+                type="button"
+                className="lg-btn lg-btn-primary"
+                style={{ flex: 1, height: 50, fontSize: 14.5 }}
+                onClick={onOpenPicker}
+              >
+                <Plus size={18} /> Упражнения
+              </button>
+              <button
+                type="button"
+                className="lg-btn"
+                style={{ height: 50, padding: '0 16px', fontSize: 14 }}
+                onClick={() => onOpenPresets(presets.length === 0 ? 'create' : 'list')}
+              >
+                <Layers size={16} style={{ color: 'var(--pastel-lavender-deep)' }} />
+                Пресеты
+              </button>
+            </div>
           </div>
+
+          {presets.length > 0 && (
+            <>
+              <div className="divider-soft" />
+              <div style={{ paddingTop: 4 }}>
+                <div
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 700,
+                    color: 'var(--ink-muted)',
+                    marginBottom: 8,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 6,
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <Layers size={12} /> Мои пресеты:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenPresets('list')}
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      color: 'var(--pastel-sky-deep)',
+                    }}
+                  >
+                    Настроить
+                  </button>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                  {presets.slice(0, 4).map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => onApplyPreset(preset)}
+                      className="lg-card-subtle"
+                      style={{
+                        width: '100%',
+                        textAlign: 'left',
+                        padding: '10px 12px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 13.5, fontWeight: 750, color: 'var(--ink-primary)' }}>
+                          {preset.name}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 12,
+                            color: 'var(--ink-muted)',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {preset.exercises.length} упр.
+                        </div>
+                      </div>
+                      <span
+                        className="lg-badge"
+                        style={{
+                          background: 'var(--pastel-lavender)',
+                          color: 'var(--pastel-lavender-deep)',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Play size={11} /> Начать
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
 
           {recentTemplates.length > 0 && (
             <>

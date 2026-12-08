@@ -256,7 +256,7 @@ export const ExerciseSetsSheet: React.FC<ExerciseSetsSheetProps> = ({
             >
               <div className="lg-card-subtle" style={{ padding: 8, textAlign: 'center' }}>
                 <img
-                  src={imgSet.start}
+                  src={`${import.meta.env.BASE_URL}${(imgSet.start ?? '').replace(/^\/+/, '')}`}
                   alt="Исходное положение"
                   style={{ width: '100%', borderRadius: 12, display: 'block' }}
                 />
@@ -266,7 +266,7 @@ export const ExerciseSetsSheet: React.FC<ExerciseSetsSheetProps> = ({
               </div>
               <div className="lg-card-subtle" style={{ padding: 8, textAlign: 'center' }}>
                 <img
-                  src={imgSet.peak}
+                  src={`${import.meta.env.BASE_URL}${(imgSet.peak ?? '').replace(/^\/+/, '')}`}
                   alt="Пиковая точка"
                   style={{ width: '100%', borderRadius: 12, display: 'block' }}
                 />

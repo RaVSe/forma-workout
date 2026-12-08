@@ -73,12 +73,28 @@ export interface UserProfile {
   isDemoData?: boolean;
 }
 
+export interface WorkoutPresetExercise {
+  id: string;
+  exerciseId: string;
+  defaultSetsCount: number;
+  note?: string;
+}
+
+export interface WorkoutPreset {
+  id: string;
+  name: string;
+  exercises: WorkoutPresetExercise[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AppData {
   version: number;
   profile: UserProfile;
   workouts: WorkoutSession[];
   weightLogs: WeightEntry[];
   customExercises: ExerciseDefinition[];
+  presets: WorkoutPreset[];
 }
 
 export interface ExerciseHistorySummary {
