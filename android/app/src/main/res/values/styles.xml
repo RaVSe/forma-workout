@@ -20,7 +20,7 @@
     </style>
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="android:background">@drawable/forma_splash</item>
+        <item name="android:windowBackground">@drawable/forma_splash</item>
         <item name="android:statusBarColor">#F8FAFC</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:navigationBarColor">#F8FAFC</item>

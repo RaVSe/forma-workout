@@ -13,10 +13,13 @@ const config: CapacitorConfig = {
     contentInset: 'always',
   },
   plugins: {
-    StatusBar: {
-      overlaysWebView: false,
+    SystemBars: {
+      insetsHandling: 'native',
       style: 'LIGHT',
-      backgroundColor: '#F8FAFC',
+    },
+    StatusBar: {
+      overlaysWebView: true,
+      style: 'LIGHT',
     },
   },
 };
